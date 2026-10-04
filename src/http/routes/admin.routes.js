@@ -9,14 +9,8 @@ import { encryptSecret, decryptSecret, generateApiKey } from '../../lib/crypto.j
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { recordAudit } from '../../services/audit.js';
 import { usageSummary } from '../../services/usage.js';
-import {
-  exchangeCodeForToken,
-  debugToken,
-  subscribeAppToWaba,
-  registerPhoneNumber,
-  getPhoneNumber,
-  unsubscribeAppFromWaba,
-} from '../../whatsapp/embeddedSignup.js';
+import { registerPhoneNumber, unsubscribeAppFromWaba, getPhoneNumber, subscribeAppToWaba } from '../../whatsapp/embeddedSignup.js';
+import { connectEmbeddedSignup } from '../../services/embeddedOnboarding.js';
 import { metaCredentials } from '../../whatsapp/credentials.js';
 import { diagnoseIntegration } from '../../services/integrationDiagnostics.js';
 import { webhookDiagnostics, listPartnersAdded, clearPartnerAdded } from '../../services/webhookDiagnostics.js';
@@ -182,62 +176,7 @@ router.post(
       })
       .parse(req.body);
 
-    const tokenResponse = await exchangeCodeForToken(input.code);
-    const accessToken = tokenResponse?.access_token;
-    if (!accessToken) throw badRequest('Meta no devolvió un access token para ese código');
-
-    const info = await debugToken(accessToken);
-    const wabaId =
-      input.wabaId ??
-      info?.granular_scopes?.find((scope) => scope.scope === 'whatsapp_business_management')
-        ?.target_ids?.[0];
-
-    if (!wabaId) throw badRequest('No se pudo determinar la WABA del cliente');
-
-    const phoneNumberId = input.phoneNumberId;
-    if (!phoneNumberId) throw badRequest('Falta phoneNumberId');
-
-    await subscribeAppToWaba(wabaId, accessToken);
-    const phone = await getPhoneNumber(phoneNumberId, accessToken);
-
-    const integration = await prisma.metaIntegration.upsert({
-      where: { phoneNumberId },
-      update: {
-        tenantId: req.auth.tenantId,
-        wabaId,
-        accessTokenEnc: encryptSecret(accessToken),
-        displayPhoneNumber: phone?.display_phone_number ?? '',
-        verifiedName: phone?.verified_name ?? null,
-        qualityRating: phone?.quality_rating ?? null,
-        messagingTier: phone?.messaging_limit_tier ?? null,
-        active: true,
-        isCoexistence: input.coexistence,
-        syncStatus: input.coexistence ? 'pending' : 'not_applicable',
-        onboardingMethod: 'embedded_signup',
-      },
-      create: {
-        tenantId: req.auth.tenantId,
-        wabaId,
-        phoneNumberId,
-        displayPhoneNumber: phone?.display_phone_number ?? '',
-        verifiedName: phone?.verified_name ?? null,
-        qualityRating: phone?.quality_rating ?? null,
-        messagingTier: phone?.messaging_limit_tier ?? null,
-        accessTokenEnc: encryptSecret(accessToken),
-        isCoexistence: input.coexistence,
-        syncStatus: input.coexistence ? 'pending' : 'not_applicable',
-        onboardingMethod: 'embedded_signup',
-      },
-    });
-
-    await recordAudit({
-      tenantId: req.auth.tenantId,
-      actorUserId: req.auth.userId,
-      action: 'integration.create',
-      entity: 'meta_integration',
-      entityId: integration.id,
-      metadata: { phoneNumberId, method: 'embedded_signup' },
-    });
+    const integration = await connectEmbeddedSignup({ tenantId: req.auth.tenantId, actorUserId: req.auth.userId, ...input });
 
     res.status(201).json(serializeIntegration(integration));
   })

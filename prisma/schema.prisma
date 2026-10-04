@@ -129,6 +129,9 @@ model Tenant {
   quickReplies     QuickReply[]
   campaigns        Campaign[]
   campaignRecipients CampaignRecipient[]
+  subscriptions    Subscription[]
+  checkouts        Checkout[]
+  payments         Payment[]
 
   @@map("tenants")
 }
@@ -157,6 +160,8 @@ model User {
   // Números de WhatsApp (y por tanto chatbots) que este usuario puede ver.
   // Un superadmin no necesita filas aquí: lo ve todo.
   integrations          UserIntegration[]
+  // Suscripción del SaaS (solo clientes que llegaron por el sitio: rol Dueño).
+  subscription          Subscription?
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -568,4 +573,128 @@ model CampaignRecipient {
   @@index([campaignId, status])
   @@index([messageId])
   @@map("campaign_recipients")
+}
+
+// ---------------------------------------------------------------------------
+// SaaS: planes, suscripciones y pagos (Wompi)
+// Un cliente del sitio = un usuario Dueño dentro del tenant ValleyTech con una
+// suscripción. Beth (SuperAdmin) lo ve en Usuarios y en Suscripciones.
+// ---------------------------------------------------------------------------
+model Plan {
+  code        String  @id                       // starter | growth | pro
+  name        String
+  tagline     String?
+  priceCop    Int     @map("price_cop")         // mensual en pesos
+  setupFeeCop Int     @default(0) @map("setup_fee_cop")
+  trialDays   Int     @default(3) @map("trial_days")
+  limits      Json                              // { numbers, users, bots, contacts, conversationsPerMonth, ai, campaigns }
+  features    Json?                             // textos para la tabla de planes
+  highlight   Boolean @default(false)
+  active      Boolean @default(true)
+  sortOrder   Int     @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+  checkouts     Checkout[]
+
+  @@map("plans")
+}
+
+// Intención de compra desde el sitio. Solo cuando Wompi aprueba el pago (o se
+// guarda la tarjeta para la prueba) pasa a "paid" y permite crear el usuario.
+model Checkout {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  planCode           String   @map("plan_code")
+  mode               String                     // trial | pay
+  status             String   @default("pending") // pending | paid | registered | expired | failed
+  reference          String   @unique            // referencia enviada a Wompi
+  registrationToken  String   @unique @map("registration_token")
+  businessName       String   @map("business_name")
+  contactName        String   @map("contact_name")
+  email              String
+  phone              String?
+  city               String?
+  amountCents        Int      @map("amount_cents")
+  currency           String   @default("COP")
+  wompiTransactionId String?  @map("wompi_transaction_id")
+  paymentSourceId    Int?     @map("payment_source_id")
+  cardBrand          String?  @map("card_brand")
+  cardLast4          String?  @map("card_last4")
+  userId             String?  @map("user_id")
+  expiresAt          DateTime @map("expires_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan     Plan      @relation(fields: [planCode], references: [code])
+  payments Payment[]
+
+  @@index([tenantId, status])
+  @@index([email])
+  @@map("checkouts")
+}
+
+model Subscription {
+  id                 String    @id @default(uuid())
+  tenantId           String    @map("tenant_id")
+  userId             String    @unique @map("user_id")
+  planCode           String    @map("plan_code")
+  status             String    @default("trialing") // trialing | active | past_due | suspended | cancelled
+  businessName       String    @map("business_name")
+  customerEmail      String    @map("customer_email")
+  customerPhone      String?   @map("customer_phone")
+  trialEndsAt        DateTime? @map("trial_ends_at")
+  currentPeriodStart DateTime  @map("current_period_start")
+  currentPeriodEnd   DateTime  @map("current_period_end")
+  graceUntil         DateTime? @map("grace_until")
+  paymentSourceId    Int?      @map("payment_source_id")   // tarjeta tokenizada en Wompi
+  cardBrand          String?   @map("card_brand")
+  cardLast4          String?   @map("card_last4")
+  setupFeePaid       Boolean   @default(false) @map("setup_fee_paid")
+  cancelAtPeriodEnd  Boolean   @default(false) @map("cancel_at_period_end")
+  lastChargeAt       DateTime? @map("last_charge_at")
+  lastChargeError    String?   @map("last_charge_error")
+  chargeAttempts     Int       @default(0) @map("charge_attempts")
+  onboarding         Json?                                  // { metaConnected, botRequest, botRequestedAt, botReady }
+  notes              String?
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan     Plan      @relation(fields: [planCode], references: [code])
+  payments Payment[]
+
+  @@index([tenantId, status])
+  @@index([currentPeriodEnd])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id                 String    @id @default(uuid())
+  tenantId           String    @map("tenant_id")
+  subscriptionId     String?   @map("subscription_id")
+  checkoutId         String?   @map("checkout_id")
+  kind               String                      // first | renewal | trial_end | manual
+  reference          String    @unique
+  wompiTransactionId String?   @unique @map("wompi_transaction_id")
+  amountCents        Int       @map("amount_cents")
+  currency           String    @default("COP")
+  status             String    @default("pending") // pending | approved | declined | voided | error
+  method             String?
+  description        String?
+  paidAt             DateTime? @map("paid_at")
+  raw                Json?
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  checkout     Checkout?     @relation(fields: [checkoutId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([subscriptionId])
+  @@map("payments")
 }

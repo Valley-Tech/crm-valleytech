@@ -47,6 +47,7 @@ export const maintenanceQueue = new Queue(QUEUE.maintenance, {
 /** Programa las tareas repetitivas (idempotente: BullMQ no duplica un mismo jobId). */
 export async function scheduleMaintenance() {
   await maintenanceQueue.add('resume-idle-bots', {}, { repeat: { every: 60 * 1000 }, jobId: 'resume-idle-bots' });
+  await maintenanceQueue.add('billing-cycle', {}, { repeat: { every: 60 * 60 * 1000 }, jobId: 'billing-cycle' });
 }
 
 export const allQueues = [inboundQueue, outboundQueue, mediaQueue, botDispatchQueue, campaignQueue, knowledgeQueue, maintenanceQueue];

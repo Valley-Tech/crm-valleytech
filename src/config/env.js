@@ -42,6 +42,24 @@ const schema = z.object({
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(8, 'META_WEBHOOK_VERIFY_TOKEN debe tener al menos 8 caracteres'),
   META_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional().default(''),
 
+  // --- SaaS: sitio público, planes y cobros con Wompi ------------------------
+  // URL del sitio público (valleytech-site en Railway): a ella vuelve Wompi tras el pago.
+  SITE_URL: z.string().url().optional().default(''),
+  // Tenant que recibe a los clientes del sitio (los nuevos dueños se crean dentro de él).
+  SAAS_TENANT_SLUG: z.string().default('valleytech'),
+  WOMPI_PUBLIC_KEY: z.string().optional().default(''),
+  WOMPI_PRIVATE_KEY: z.string().optional().default(''),
+  WOMPI_EVENTS_SECRET: z.string().optional().default(''),
+  WOMPI_INTEGRITY_SECRET: z.string().optional().default(''),
+  WOMPI_ENV: z.enum(['production', 'sandbox']).optional(),
+  // Días de gracia tras un cobro fallido antes de suspender la cuenta.
+  SUBSCRIPTION_GRACE_DAYS: z.coerce.number().int().min(0).default(5),
+  // Correo transaccional (Brevo, API REST) y a quién avisar de cada nueva suscripción.
+  BREVO_API_KEY: z.string().optional().default(''),
+  MAIL_FROM_EMAIL: z.string().optional().default(''),
+  MAIL_FROM_NAME: z.string().default('ValleyTech'),
+  NOTIFY_EMAIL: z.string().optional().default(''),
+
   // Almacenamiento de archivos (multimedia de los chats, archivos de conocimiento).
   // "local" solo sirve con UN servicio: en Railway web y worker son servicios
   // distintos con discos distintos, así que en producción usa S3.
@@ -102,6 +120,8 @@ if (!parsed.success) {
 const env = parsed.data;
 
 // Unifica S3_* y AWS_* (los bots ya usan AWS_*): gana la S3_* si están las dos.
+if (!env.WOMPI_ENV) env.WOMPI_ENV = env.WOMPI_PUBLIC_KEY.startsWith('pub_test') ? 'sandbox' : 'production';
+if (!env.SITE_URL) env.SITE_URL = env.PUBLIC_URL;
 env.S3_BUCKET = env.S3_BUCKET || env.AWS_BUCKET_NAME;
 env.S3_REGION = env.S3_REGION || env.AWS_REGION;
 env.S3_ACCESS_KEY_ID = env.S3_ACCESS_KEY_ID || env.AWS_ACCESS_KEY_ID;

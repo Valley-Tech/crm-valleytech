@@ -11,6 +11,8 @@ import campaignRoutes from './campaigns.routes.js';
 import adminRoutes from './admin.routes.js';
 import usersRoutes from './users.routes.js';
 import knowledgeRoutes from './knowledge.routes.js';
+import saasRoutes from './saas.routes.js';
+import billingRoutes from './billing.routes.js';
 
 const router = Router();
 
@@ -21,6 +23,8 @@ const router = Router();
  * van primero.
  */
 router.use(publicRoutes);
+// SaaS (sitio público): planes, checkouts, registro tras el pago y webhook de Wompi. Sin login.
+router.use(saasRoutes);
 router.use('/api/v1/bot', botRoutes);
 router.use('/api', authRoutes);
 router.use('/api', mediaRoutes);
@@ -30,6 +34,7 @@ router.use('/api', quickReplyRoutes);
 router.use('/api', metricsRoutes);
 router.use('/api', campaignRoutes);
 router.use('/api', usersRoutes);
+router.use(billingRoutes);
 // Antes del router de administración: este exige superadmin a todo lo que pase por él.
 router.use('/api', knowledgeRoutes);
 router.use('/api', adminRoutes);

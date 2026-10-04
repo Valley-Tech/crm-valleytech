@@ -43,6 +43,7 @@ export async function loadAccess(userId) {
       email: true,
       name: true,
       integrations: { select: { integration: { select: { id: true, wabaId: true } } } },
+      subscription: { select: { status: true } },
     },
   });
   if (!user || !user.active) {
@@ -60,6 +61,8 @@ export async function loadAccess(userId) {
     email: user.email,
     name: user.name,
     scope: { all, integrationIds, wabaIds },
+    // Clientes del SaaS: si la suscripción está pausada o cancelada, solo pueden entrar a Suscripción.
+    subscriptionStatus: user.subscription?.status ?? null,
   };
   cache.set(userId, { at: Date.now(), value });
   return value;

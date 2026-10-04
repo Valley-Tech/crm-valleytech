@@ -22,12 +22,18 @@ const NAV = [
   { to: '/bots', label: 'Chatbots', icon: I.bots, role: 'owner' },
   { to: '/users', label: 'Usuarios', icon: I.team, role: 'admin' },
   { to: '/settings', label: 'Ajustes', icon: I.settings, role: 'superadmin' },
+  { to: '/subscriptions', label: 'Suscripciones', icon: I.campaigns, role: 'superadmin' },
+  { section: 'Mi cuenta', saas: true },
+  { to: '/bienvenida', label: 'Bienvenida', icon: I.check, role: 'owner', saas: true },
+  { to: '/suscripcion', label: 'Mi suscripción', icon: I.settings, role: 'owner', saas: true },
 ];
 
 /** Quita las secciones que quedaron sin entradas para este usuario. */
-function navFor(user) {
+function navFor(user, billing) {
   const out = [];
   for (const item of NAV) {
+    // Entradas "saas" solo para clientes del sitio (tienen suscripción).
+    if (item.saas && !billing) continue;
     if (item.section) {
       out.push(item);
       continue;
@@ -38,9 +44,9 @@ function navFor(user) {
 }
 
 export function Layout({ children, title }) {
-  const { user, logout } = useAuth();
+  const { user, logout, billing } = useAuth();
   const { path } = useRouter();
-  const visible = navFor(user);
+  const visible = navFor(user, billing);
   const isInbox = path.startsWith('/inbox');
   // Dentro de un chat (móvil) la barra inferior se oculta, como en WhatsApp.
   const inThread = /^\/inbox\/.+/.test(path);
@@ -70,7 +76,7 @@ export function Layout({ children, title }) {
             {(user.scope?.integrations ?? []).map((i) => (
               <span key={i.id} className="tiny faint mono truncate">{i.displayPhoneNumber}</span>
             ))}
-            {!(user.scope?.integrations ?? []).length ? <span className="tiny faint">Pide al SuperAdmin que te asigne un chatbot.</span> : null}
+            {!(user.scope?.integrations ?? []).length ? <span className="tiny faint">{billing ? (billing.onboarding?.metaConnected ? 'Tu chatbot está en preparación.' : 'Conecta tu WhatsApp en Bienvenida.') : 'Pide al SuperAdmin que te asigne un chatbot.'}</span> : null}
           </div>
         ) : null}
         <nav className="nav">

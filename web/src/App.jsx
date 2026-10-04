@@ -14,6 +14,9 @@ import Bots from './pages/Bots.jsx';
 import BotAI from './pages/BotAI.jsx';
 import Numbers from './pages/Numbers.jsx';
 import Settings from './pages/Settings.jsx';
+import Welcome from './pages/Welcome.jsx';
+import Billing from './pages/Billing.jsx';
+import AdminSubscriptions from './pages/AdminSubscriptions.jsx';
 
 /**
  * Quién entra a cada página:
@@ -38,22 +41,31 @@ const ROUTES = [
   { pattern: '/bots', page: Bots, title: 'Chatbots conectados', role: 'owner' },
   { pattern: '/bots/:botId/ai', page: BotAI, title: 'IA y conocimiento', role: 'owner' },
   { pattern: '/settings', page: Settings, title: 'Ajustes', role: 'superadmin' },
+  // SaaS: onboarding y suscripción del cliente (Dueño) · suscripciones para el SuperAdmin.
+  { pattern: '/bienvenida', page: Welcome, title: 'Bienvenida', role: 'owner' },
+  { pattern: '/suscripcion', page: Billing, title: 'Mi suscripción', role: 'owner' },
+  { pattern: '/subscriptions', page: AdminSubscriptions, title: 'Suscripciones', role: 'superadmin' },
 ];
 
 function Routes() {
   const { path, navigate } = useRouter();
-  const { user, ready } = useAuth();
+  const { user, ready, billing } = useAuth();
 
   // Redirecciones: a la bandeja desde "/" y desde páginas que el rol no puede ver.
   const match = ROUTES.map((route) => ({ route, params: matchPath(route.pattern, path) })).find((m) => m.params);
   const redirect = Boolean(user) && (path === '/' || path === '/login' || (match && !hasRole(user, match.route.role)));
+  // Clientes del SaaS: cuenta pausada → solo Suscripción; sin WhatsApp conectado → Bienvenida.
+  const blocked = Boolean(billing) && ['suspended', 'cancelled'].includes(billing.status) && path !== '/suscripcion';
+  const needsOnboarding = Boolean(billing) && !blocked && !billing.onboarding?.metaConnected && !['/bienvenida', '/suscripcion'].includes(path);
   useEffect(() => {
-    if (redirect) navigate('/inbox', { replace: true });
-  }, [redirect, navigate]);
+    if (blocked) navigate('/suscripcion', { replace: true });
+    else if (needsOnboarding) navigate('/bienvenida', { replace: true });
+    else if (redirect) navigate(billing && !billing.onboarding?.botReady ? '/bienvenida' : '/inbox', { replace: true });
+  }, [redirect, blocked, needsOnboarding, navigate]);
 
   if (!ready) return <Loading label="Iniciando…" />;
   if (!user) return <Login />;
-  if (redirect) return null;
+  if (redirect || blocked || needsOnboarding) return null;
 
   for (const route of ROUTES) {
     const params = matchPath(route.pattern, path);
