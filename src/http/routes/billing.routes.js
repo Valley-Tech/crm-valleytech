@@ -19,6 +19,7 @@ import {
 } from '../../billing/subscriptions.js';
 import { acceptanceTokens, createPaymentSource, wompiConfigured } from '../../billing/wompi.js';
 import { notifyTeam } from '../../billing/emails.js';
+import { sendMail, layout, mailStatus } from '../../lib/mailer.js';
 
 /**
  * Suscripción y onboarding del cliente del SaaS (rol Dueño) + administración
@@ -265,6 +266,26 @@ router.post(
     const updated = await chargeSubscription(sub, { kind: 'manual' });
     invalidateAccess(sub.userId);
     res.json({ subscription: await fullSubscription(updated) });
+  })
+);
+
+/** Diagnóstico de correo: estado de la configuración y último envío. */
+router.get(
+  '/admin/mail/status',
+  requireRole('superadmin'),
+  asyncHandler(async (req, res) => { res.json(mailStatus()); })
+);
+
+/** Envía un correo de prueba (a NOTIFY_EMAIL o al indicado) y devuelve la respuesta de Brevo tal cual. */
+router.post(
+  '/admin/mail/test',
+  requireRole('superadmin'),
+  asyncHandler(async (req, res) => {
+    const input = z.object({ to: z.string().email().optional() }).parse(req.body ?? {});
+    const to = input.to ?? env.NOTIFY_EMAIL ?? req.auth.email;
+    if (!to) throw badRequest('Indica un correo destino o configura NOTIFY_EMAIL');
+    const result = await sendMail({ to, subject: 'Prueba de correo · CRM ValleyTech', html: layout({ title: 'El correo funciona', body: `<p>Este mensaje salió del CRM a las ${new Date().toLocaleString('es-CO')} usando Brevo con el remitente <strong>${env.MAIL_FROM_EMAIL}</strong>.</p><p>Si lo ves en Spam, marca "No es spam": mientras el remitente sea un Gmail sin dominio propio, Google puede filtrarlo.</p>` }) });
+    res.json({ to, result, status: mailStatus() });
   })
 );
 

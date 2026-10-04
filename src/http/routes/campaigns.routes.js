@@ -23,7 +23,8 @@ import { validateTemplateComponents, templateSpec } from '../../services/templat
  */
 
 const router = Router();
-router.use(requireAuth, requireRole('owner'));
+// Solo /campaigns: un gate sin ruta bloquearía a agentes y lectores en los routers montados después.
+router.use('/campaigns', requireAuth, requireRole('owner'));
 
 const campaignInclude = {
   createdBy: { select: { id: true, name: true } },

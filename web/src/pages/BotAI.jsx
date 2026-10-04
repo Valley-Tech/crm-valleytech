@@ -31,6 +31,7 @@ export default function BotAI({ params }) {
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(null);
+  const [editingSource, setEditingSource] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -151,7 +152,7 @@ export default function BotAI({ params }) {
       {/* ---------------------------------------------------------- FAQ */}
       <Section done={done.faq} title="Preguntas frecuentes" hint="Respuestas exactas que la IA debe dar siempre igual (envíos, cambios, pagos, horarios).">
         <FaqForm botId={botId} onAdded={load} />
-        <SourceList items={byKind('faq')} onDelete={setConfirm} onReindex={(s) => post(`/api/bots/${botId}/knowledge/${s.id}/reindex`).then(load)} empty="Sin preguntas frecuentes todavía." />
+        <SourceList items={byKind('faq')} onDelete={setConfirm} onEdit={setEditingSource} onReindex={(s) => post(`/api/bots/${botId}/knowledge/${s.id}/reindex`).then(load)} empty="Sin preguntas frecuentes todavía." />
       </Section>
 
       {/* ---------------------------------------------------------- Archivos */}
@@ -169,7 +170,7 @@ export default function BotAI({ params }) {
       {/* ---------------------------------------------------------- Textos */}
       <Section done={byKind('text').some((s) => s.status === 'ready')} title="Textos" hint="Políticas, descripciones, listas de precios… cualquier texto que quieras que la IA conozca." optional>
         <TextForm botId={botId} onAdded={load} />
-        <SourceList items={byKind('text')} onDelete={setConfirm} onReindex={(s) => post(`/api/bots/${botId}/knowledge/${s.id}/reindex`).then(load)} empty="Sin textos todavía." />
+        <SourceList items={byKind('text')} onDelete={setConfirm} onEdit={setEditingSource} onReindex={(s) => post(`/api/bots/${botId}/knowledge/${s.id}/reindex`).then(load)} empty="Sin textos todavía." />
       </Section>
 
       {/* ---------------------------------------------------------- Catálogo de productos */}
@@ -183,6 +184,8 @@ export default function BotAI({ params }) {
       <Section done={false} title="Probar la IA" hint="Conversa aquí como si fueras un cliente. No se envía nada por WhatsApp." optional>
         <Playground botId={botId} disabled={!ai.geminiConfigured} />
       </Section>
+
+      {editingSource ? <EditSourceModal botId={botId} source={editingSource} onClose={() => setEditingSource(null)} onSaved={() => { setEditingSource(null); load(); }} /> : null}
 
       {confirm ? (
         <Confirm title={`¿Eliminar "${confirm.name}"?`} confirmLabel="Eliminar" danger busy={busy} onConfirm={runConfirm} onClose={() => setConfirm(null)}>
@@ -209,7 +212,7 @@ function Section({ title, hint, done, optional = false, children }) {
   );
 }
 
-function SourceList({ items, onDelete, onReindex, empty, botId }) {
+function SourceList({ items, onDelete, onReindex, onEdit, empty, botId }) {
   if (!items.length) return <span className="small faint">{empty}</span>;
   return (
     <div className="kb-list">
@@ -234,6 +237,7 @@ function SourceList({ items, onDelete, onReindex, empty, botId }) {
               {s.status === 'error' ? <div className="small" style={{ color: 'var(--crit)', marginTop: 4 }}>{s.error}</div> : null}
             </div>
             <span className="row" style={{ gap: 6, flex: 'none' }}>
+              {onEdit && ['faq', 'text'].includes(s.kind) ? <Button size="sm" onClick={() => onEdit(s)} title="Editar y volver a indexar"><I.edit /></Button> : null}
               {s.kind === 'products' && botId ? <Button size="sm" onClick={() => downloadCsv(botId, s)} title="Descargar la lista como CSV">CSV</Button> : null}
               {s.status === 'error' || s.status === 'ready' ? <Button size="sm" onClick={() => onReindex(s)} title="Volver a indexar"><I.refresh /></Button> : <span className="spinner" />}
               <Button size="sm" variant="danger" onClick={() => onDelete(s)} title="Eliminar"><I.trash /></Button>
@@ -242,6 +246,46 @@ function SourceList({ items, onDelete, onReindex, empty, botId }) {
         );
       })}
     </div>
+  );
+}
+
+/** Edita una pregunta frecuente o un texto sin reescribirlo; al guardar se vuelve a indexar. */
+function EditSourceModal({ botId, source, onClose, onSaved }) {
+  const toast = useToast();
+  const isFaq = source.kind === 'faq';
+  const [q, a] = isFaq ? String(source.content ?? '').split('\n---\n') : ['', ''];
+  const [form, setForm] = useState(isFaq ? { question: q ?? '', answer: a ?? '' } : { name: source.name ?? '', content: source.content ?? '' });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await patch(`/api/bots/${botId}/knowledge/${source.id}`, isFaq ? { question: form.question.trim(), answer: form.answer.trim() } : { name: form.name.trim(), content: form.content.trim() });
+      toast('Guardado; se vuelve a indexar');
+      onSaved();
+    } catch (err) { toast(err.message, { error: true }); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title={isFaq ? 'Editar pregunta frecuente' : 'Editar texto'} onClose={onClose} wide>
+      <form className="col" style={{ gap: 10 }} onSubmit={save} id="edit-source">
+        {isFaq ? (
+          <>
+            <Field label="Pregunta"><input className="input" value={form.question} onChange={set('question')} required minLength={3} maxLength={500} /></Field>
+            <Field label="Respuesta exacta"><textarea className="textarea" rows={8} value={form.answer} onChange={set('answer')} required maxLength={4000} /></Field>
+          </>
+        ) : (
+          <>
+            <Field label="Título"><input className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={160} /></Field>
+            <Field label="Texto"><textarea className="textarea" rows={14} value={form.content} onChange={set('content')} required minLength={10} maxLength={60000} /></Field>
+          </>
+        )}
+        <div className="row between">
+          <span className="tiny faint">Al guardar, la IA deja de usar la versión anterior y se indexa la nueva en segundos.</span>
+          <span className="row" style={{ gap: 8 }}><Button type="button" onClick={onClose}>Cancelar</Button><Button type="submit" variant="primary" loading={busy}>Guardar y reindexar</Button></span>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

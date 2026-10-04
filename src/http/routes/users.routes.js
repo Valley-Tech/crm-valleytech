@@ -20,7 +20,9 @@ import { invalidateAccess, metaIntegrationWhere, ROLE_LABEL, ALL_ROLES } from '.
  */
 
 const router = Router();
-router.use(requireAuth, requireRole('admin'));
+// Solo las rutas de ESTE router (/users…): al estar montado bajo /api, un gate
+// sin ruta se aplicaría a todo lo que venga después (Chatbots del Dueño, Suscripción…).
+router.use('/users', requireAuth, requireRole('admin'));
 
 const ROLES_FOR_ADMIN = ['owner', 'agent', 'viewer'];
 
@@ -83,7 +85,9 @@ function assertRoleAllowed(req, role) {
 async function resolveIntegrationIds(req, ids, role) {
   const unique = [...new Set(ids ?? [])];
   if (role === 'superadmin') return []; // el superadmin lo ve todo, no necesita asignaciones
-  if (unique.length === 0) throw badRequest('Asigna al menos un número de WhatsApp (chatbot) a este usuario');
+  // Sin números asignados es válido: el usuario entra pero no ve ningún chat hasta que se le asigne uno
+  // (clientes del sitio antes de conectar su WhatsApp, o para deshacer una asignación por error).
+  if (unique.length === 0) return [];
   const found = await prisma.metaIntegration.findMany({
     where: { tenantId: req.auth.tenantId, id: { in: unique }, ...metaIntegrationWhere(req.auth.scope) },
     select: { id: true },

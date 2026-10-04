@@ -28,7 +28,10 @@ export default function AdminSubscriptions() {
     <>
       <div className="page-head">
         <div><h2 style={{ margin: 0 }}>Suscripciones</h2><p>Clientes que llegaron por el sitio. Cada uno es un usuario Dueño: conéctale su número (o deja que lo haga él) y créale su chatbot.</p></div>
-        <Button onClick={() => setEditPlans(true)}><I.settings /> Planes y precios</Button>
+        <div className="row" style={{ gap: 8 }}>
+          <MailTest />
+          <Button onClick={() => setEditPlans(true)}><I.settings /> Planes y precios</Button>
+        </div>
       </div>
       <div className="kpis">
         <div className="kpi"><div className="tiny faint">MRR (activas + prueba)</div><strong>{cop(t.mrr)} COP</strong></div>
@@ -79,6 +82,48 @@ export default function AdminSubscriptions() {
 
       {open ? <ManageModal sub={open} plans={plans} onClose={() => setOpen(null)} onChanged={(s) => { setOpen(s); load(); }} /> : null}
       {editPlans ? <PlansModal plans={plans} onClose={() => setEditPlans(false)} onChanged={load} /> : null}
+    </>
+  );
+}
+
+/** Diagnóstico de correo (Brevo): envía una prueba y muestra la respuesta tal cual. */
+function MailTest() {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState(null);
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  useEffect(() => { if (open) get('/api/admin/mail/status').then((st) => { setStatus(st); setTo((t) => t || st.notifyEmail || ''); }).catch((e) => toast(e.message, { error: true })); }, [open]);
+  async function send() {
+    setBusy(true);
+    try { const r = await post('/api/admin/mail/test', to ? { to } : {}); setResult(r); setStatus(r.status); } catch (err) { toast(err.message, { error: true }); } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Probar correo</Button>
+      {open ? (
+        <Modal title="Correo transaccional (Brevo)" onClose={() => setOpen(false)}>
+          {!status ? <Loading /> : (
+            <div className="col" style={{ gap: 10 }}>
+              <div className="small">
+                <div>Configurado: <Badge tone={status.configured ? 'ok' : 'crit'}>{status.configured ? 'sí' : 'no'}</Badge></div>
+                <div>Remitente: <span className="mono">{status.from ?? '—'}</span> ({status.fromName})</div>
+                <div>Avisos internos a: <span className="mono">{status.notifyEmail ?? '— (NOTIFY_EMAIL vacío)'}</span></div>
+                {status.lastAt ? <div style={{ marginTop: 6 }}>Último envío {fmtDateTime(status.lastAt)} a <span className="mono">{(status.lastTo ?? []).join(', ')}</span>: {status.lastResult?.ok ? <Badge tone="ok">enviado</Badge> : <Badge tone="crit">{status.lastResult?.error ?? status.lastResult?.skipped ?? 'sin resultado'}</Badge>}{status.lastResult?.hint ? <div className="tiny" style={{ color: 'var(--crit)', marginTop: 4 }}>{status.lastResult.hint}</div> : null}</div> : <div className="faint" style={{ marginTop: 6 }}>Aún no se ha intentado enviar ningún correo desde este arranque.</div>}
+              </div>
+              <Field label="Enviar prueba a"><input className="input" type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="tu@correo.com" /></Field>
+              <div className="row end"><Button variant="primary" loading={busy} onClick={send}>Enviar correo de prueba</Button></div>
+              {result ? (
+                <div className={`callout ${result.result?.ok ? 'ok' : 'warn'} small`}>
+                  {result.result?.ok ? <>Brevo aceptó el correo (id {result.result.messageId}). Revisa la bandeja y la carpeta Spam de {result.to}.</> : <><strong>Brevo lo rechazó:</strong> {result.result?.error ?? result.result?.skipped}{result.result?.hint ? <div style={{ marginTop: 4 }}>{result.result.hint}</div> : null}</>}
+                </div>
+              ) : null}
+              <p className="tiny faint" style={{ margin: 0 }}>Con un remitente de Gmail, Google puede dejar el correo en Spam ("No conforme" en Brevo). La solución definitiva es un dominio propio autenticado en Brevo.</p>
+            </div>
+          )}
+        </Modal>
+      ) : null}
     </>
   );
 }

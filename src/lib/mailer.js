@@ -12,12 +12,18 @@ import logger from './logger.js';
  */
 export const mailConfigured = () => Boolean(env.BREVO_API_KEY && env.MAIL_FROM_EMAIL);
 
+/** Último intento de envío (para la pantalla de diagnóstico del SuperAdmin). */
+export const mailState = { lastAt: null, lastTo: null, lastSubject: null, lastResult: null };
+export const mailStatus = () => ({ configured: mailConfigured(), from: env.MAIL_FROM_EMAIL || null, fromName: env.MAIL_FROM_NAME, notifyEmail: env.NOTIFY_EMAIL || null, ...mailState });
+const remember = (to, subject, result) => { Object.assign(mailState, { lastAt: new Date().toISOString(), lastTo: to, lastSubject: subject, lastResult: result }); return result; };
+
 export async function sendMail({ to, subject, html, text, replyTo }) {
   const recipients = (Array.isArray(to) ? to : [to]).filter(Boolean).map((email) => ({ email }));
   if (!recipients.length) return { skipped: 'sin destinatario' };
+  const toList = recipients.map((r) => r.email);
   if (!mailConfigured()) {
-    logger.info({ to: recipients.map((r) => r.email), subject }, 'Correo no enviado: configura BREVO_API_KEY y MAIL_FROM_EMAIL');
-    return { skipped: 'sin configurar' };
+    logger.info({ to: toList, subject }, 'Correo no enviado: configura BREVO_API_KEY y MAIL_FROM_EMAIL');
+    return remember(toList, subject, { skipped: 'sin configurar: faltan BREVO_API_KEY o MAIL_FROM_EMAIL' });
   }
   try {
     const { data } = await axios.post(
@@ -32,12 +38,23 @@ export async function sendMail({ to, subject, html, text, replyTo }) {
       },
       { headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json' }, timeout: 20000 }
     );
-    return { messageId: data?.messageId ?? null };
+    return remember(toList, subject, { ok: true, messageId: data?.messageId ?? null });
   } catch (err) {
+    const code = err.response?.data?.code;
     const detail = err.response?.data?.message ?? err.message;
-    logger.error({ to: recipients.map((r) => r.email), subject, err: detail }, 'No se pudo enviar el correo');
-    return { error: detail };
+    logger.error({ to: toList, subject, code, err: detail }, 'No se pudo enviar el correo');
+    return remember(toList, subject, { ok: false, error: `${code ? `${code}: ` : ''}${detail}`, hint: hintFor(code, detail) });
   }
+}
+
+/** Explicación en español de los errores más comunes de Brevo. */
+function hintFor(code, detail = '') {
+  const t = `${code ?? ''} ${detail}`.toLowerCase();
+  if (t.includes('unauthorized') || t.includes('key not found') || t.includes('invalid api')) return 'La BREVO_API_KEY no es válida o se copió incompleta. Genera una nueva en Brevo → SMTP y API → Claves API.';
+  if (t.includes('sender') || t.includes('remitente')) return `El remitente ${env.MAIL_FROM_EMAIL} no está verificado en Brevo (Remitentes, dominio, IP → Remitentes). Debe ser exactamente el correo verificado.`;
+  if (t.includes('account') && t.includes('not activated')) return 'La cuenta de Brevo aún no está activada para envíos transaccionales: valida tu cuenta desde el panel de Brevo (suele pedir completar el perfil).';
+  if (t.includes('daily') || t.includes('limit')) return 'Se alcanzó el límite diario del plan gratuito de Brevo (300 correos).';
+  return null;
 }
 
 /** Envoltura HTML sencilla con la marca (funciona en todos los clientes de correo). */

@@ -25,7 +25,7 @@ import { NATIVE_MIME, IMAGE_MIME, MODEL_FALLBACKS, mimeFromName } from '../../ai
  * "todos los números", porque afectarían a otros clientes).
  */
 const router = Router();
-router.use(requireAuth, requireRole('owner'));
+router.use('/bots', requireAuth, requireRole('owner'));
 
 function ownBotWhere(req) {
   const scope = req.auth.scope;

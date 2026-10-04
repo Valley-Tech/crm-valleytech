@@ -152,7 +152,7 @@ function UserModal({ options, user, onClose, onDone }) {
   const toggle = (id) => setForm((f) => ({ ...f, integrationIds: f.integrationIds.includes(id) ? f.integrationIds.filter((x) => x !== id) : [...f.integrationIds, id] }));
 
   const needsNumbers = form.role !== 'superadmin';
-  const valid = form.name.trim().length >= 2 && (editing || (form.email && form.password.length >= 10)) && (!needsNumbers || form.integrationIds.length > 0);
+  const valid = form.name.trim().length >= 2 && (editing || (form.email && form.password.length >= 10));
 
   async function submit(e) {
     e.preventDefault();
@@ -187,7 +187,7 @@ function UserModal({ options, user, onClose, onDone }) {
           </select>
         </Field>
         {needsNumbers ? (
-          <Field label="Chatbots que administra" hint="Solo verá la bandeja, los contactos, las campañas y las plantillas de estos números.">
+          <Field label="Chatbots que administra" hint={form.integrationIds.length ? "Solo verá la bandeja, los contactos, las campañas y las plantillas de estos números." : "Sin chatbots asignados: entra al CRM pero no ve ningún chat hasta que le asignes uno."}>
             {options.integrations.length === 0 ? <p className="small muted">No hay números conectados que asignar.</p> : (
               <div className="chk-list">
                 {options.integrations.map((i) => (
