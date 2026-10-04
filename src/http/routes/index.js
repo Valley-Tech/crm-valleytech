@@ -34,7 +34,8 @@ router.use('/api', quickReplyRoutes);
 router.use('/api', metricsRoutes);
 router.use('/api', campaignRoutes);
 router.use('/api', usersRoutes);
-router.use(billingRoutes);
+// Suscripción del cliente y Suscripciones del SuperAdmin. Va bajo /api: su requireAuth solo aplica a la API.
+router.use('/api', billingRoutes);
 // Antes del router de administración: este exige superadmin a todo lo que pase por él.
 router.use('/api', knowledgeRoutes);
 router.use('/api', adminRoutes);

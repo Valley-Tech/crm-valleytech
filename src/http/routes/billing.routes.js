@@ -52,7 +52,7 @@ async function fullSubscription(sub) {
 
 /** Resumen ligero para el encabezado y la redirección al onboarding. null si no es cliente del sitio. */
 router.get(
-  '/api/billing/status',
+  '/billing/status',
   asyncHandler(async (req, res) => {
     const sub = await subscriptionForUser(req.auth.userId);
     if (!sub) return res.json({ subscription: null });
@@ -63,7 +63,7 @@ router.get(
 );
 
 router.get(
-  '/api/billing/me',
+  '/billing/me',
   asyncHandler(async (req, res) => {
     const sub = await mySubscription(req);
     res.json({ subscription: await fullSubscription(sub), plans: (await activePlans()).map(serializePlan), wompiReady: wompiConfigured() });
@@ -72,7 +72,7 @@ router.get(
 
 /** Tokens para cambiar/agregar tarjeta desde el CRM (misma tokenización en el navegador). */
 router.get(
-  '/api/billing/wompi',
+  '/billing/wompi',
   asyncHandler(async (req, res) => {
     if (!wompiConfigured()) throw conflict('wompi_not_configured', 'El cobro no está configurado.');
     res.json({ publicKey: env.WOMPI_PUBLIC_KEY, env: env.WOMPI_ENV, apiBase: env.WOMPI_ENV === 'sandbox' ? 'https://sandbox.wompi.co/v1' : 'https://production.wompi.co/v1', ...(await acceptanceTokens()) });
@@ -80,7 +80,7 @@ router.get(
 );
 
 router.post(
-  '/api/billing/card',
+  '/billing/card',
   asyncHandler(async (req, res) => {
     const sub = await mySubscription(req);
     const input = z.object({ cardToken: z.string().min(6), acceptanceToken: z.string().min(10), personalAuthToken: z.string().optional() }).parse(req.body);
@@ -102,7 +102,7 @@ router.post(
 
 /** Enlace de Wompi para pagar ahora (renovar o reactivar) con cualquier medio. */
 router.post(
-  '/api/billing/pay-now',
+  '/billing/pay-now',
   asyncHandler(async (req, res) => {
     const sub = await mySubscription(req);
     if (sub.status === 'cancelled') await prisma.subscription.update({ where: { id: sub.id }, data: { cancelAtPeriodEnd: false } });
@@ -112,7 +112,7 @@ router.post(
 );
 
 router.post(
-  '/api/billing/cancel',
+  '/billing/cancel',
   asyncHandler(async (req, res) => {
     const sub = await mySubscription(req);
     const updated = await prisma.subscription.update({ where: { id: sub.id }, data: { cancelAtPeriodEnd: true }, include: { plan: true, user: { select: { id: true, name: true, email: true } } } });
@@ -123,7 +123,7 @@ router.post(
 );
 
 router.post(
-  '/api/billing/resume',
+  '/billing/resume',
   asyncHandler(async (req, res) => {
     const sub = await mySubscription(req);
     const updated = await prisma.subscription.update({ where: { id: sub.id }, data: { cancelAtPeriodEnd: false }, include: { plan: true, user: { select: { id: true, name: true, email: true } } } });
@@ -133,7 +133,7 @@ router.post(
 
 /** Paso 1 del onboarding: el cliente conecta su cuenta de Meta y queda asignado a su número. */
 router.post(
-  '/api/billing/onboarding/meta',
+  '/billing/onboarding/meta',
   requireRole('owner'),
   asyncHandler(async (req, res) => {
     const sub = await mySubscription(req);
@@ -157,7 +157,7 @@ router.post(
 
 /** Paso 2: el cliente describe su negocio; ValleyTech crea y conecta el chatbot. */
 router.post(
-  '/api/billing/onboarding/bot-request',
+  '/billing/onboarding/bot-request',
   requireRole('owner'),
   asyncHandler(async (req, res) => {
     const sub = await mySubscription(req);
@@ -190,7 +190,7 @@ router.post(
 // ---------------------------------------------------------------------------
 
 router.get(
-  '/api/admin/subscriptions',
+  '/admin/subscriptions',
   requireRole('superadmin'),
   asyncHandler(async (req, res) => {
     const status = req.query.status ? String(req.query.status) : undefined;
@@ -210,7 +210,7 @@ router.get(
 );
 
 router.get(
-  '/api/admin/subscriptions/:id',
+  '/admin/subscriptions/:id',
   requireRole('superadmin'),
   asyncHandler(async (req, res) => {
     const sub = await prisma.subscription.findFirst({ where: { id: req.params.id, tenantId: req.auth.tenantId }, include: { plan: true, user: { select: { id: true, name: true, email: true } } } });
@@ -221,7 +221,7 @@ router.get(
 
 /** Beth ajusta plan, estado (p. ej. marcar pagado en efectivo), notas y "chatbot listo". */
 router.patch(
-  '/api/admin/subscriptions/:id',
+  '/admin/subscriptions/:id',
   requireRole('superadmin'),
   asyncHandler(async (req, res) => {
     const sub = await prisma.subscription.findFirst({ where: { id: req.params.id, tenantId: req.auth.tenantId } });
@@ -256,7 +256,7 @@ router.patch(
 
 /** Cobro manual inmediato a la tarjeta guardada (p. ej. tras arreglar un problema). */
 router.post(
-  '/api/admin/subscriptions/:id/charge',
+  '/admin/subscriptions/:id/charge',
   requireRole('superadmin'),
   asyncHandler(async (req, res) => {
     const sub = await prisma.subscription.findFirst({ where: { id: req.params.id, tenantId: req.auth.tenantId }, include: { plan: true, user: true } });
@@ -269,7 +269,7 @@ router.post(
 );
 
 router.get(
-  '/api/admin/plans',
+  '/admin/plans',
   requireRole('superadmin'),
   asyncHandler(async (req, res) => {
     const plans = await prisma.plan.findMany({ orderBy: { sortOrder: 'asc' } });
@@ -278,7 +278,7 @@ router.get(
 );
 
 router.patch(
-  '/api/admin/plans/:code',
+  '/admin/plans/:code',
   requireRole('superadmin'),
   asyncHandler(async (req, res) => {
     const input = z
