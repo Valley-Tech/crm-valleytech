@@ -132,6 +132,8 @@ model Tenant {
   subscriptions    Subscription[]
   checkouts        Checkout[]
   payments         Payment[]
+  demoBots         DemoBot[]
+  insights         ConversationInsight[]
 
   @@map("tenants")
 }
@@ -666,6 +668,7 @@ model Subscription {
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan     Plan      @relation(fields: [planCode], references: [code])
   payments Payment[]
+  demo     DemoBot?
 
   @@index([tenantId, status])
   @@index([currentPeriodEnd])
@@ -697,4 +700,62 @@ model Payment {
   @@index([tenantId, createdAt])
   @@index([subscriptionId])
   @@map("payments")
+}
+
+// ---------------------------------------------------------------------------
+// DemoBot: chatbot de prueba del cliente del SaaS. Corre DENTRO del CRM sobre la
+// "línea de demos" (un número de WhatsApp de ValleyTech) y solo responde al
+// WhatsApp del dueño registrado. Tres verticales genéricas: restaurant, store,
+// ecommerce. Nunca usa datos de los chatbots reales de otros clientes.
+// ---------------------------------------------------------------------------
+model DemoBot {
+  id             String    @id @default(uuid())
+  tenantId       String    @map("tenant_id")
+  subscriptionId String    @unique @map("subscription_id")
+  userId         String    @map("user_id")
+  vertical       String                         // restaurant | store | ecommerce
+  businessName   String    @map("business_name")
+  ownerPhone     String    @map("owner_phone")  // wa_id del dueño (solo dígitos)
+  profile        Json                           // descripción, dirección, horario, pagos, tono, items[]
+  status         String    @default("active")   // active | paused | expired
+  activeUntil    DateTime  @map("active_until")
+  lastInboundAt  DateTime? @map("last_inbound_at")
+  stats          Json?                          // { messages, orders: [...] }
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, ownerPhone])
+  @@map("demo_bots")
+}
+
+// ---------------------------------------------------------------------------
+// ConversationInsight: lectura de la IA sobre una conversación (satisfacción,
+// intención, temas, productos mencionados, preguntas sin respuesta). Alimenta
+// la Analítica de negocio; se calcula en el worker sin tocar la bandeja.
+// ---------------------------------------------------------------------------
+model ConversationInsight {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  conversationId String   @unique @map("conversation_id")
+  integrationId  String?  @map("integration_id")
+  sentiment      Int?                              // 1 (muy insatisfecho) … 5 (muy satisfecho)
+  intent         String?                           // pedido | reserva | consulta_precio | soporte | queja | otro
+  outcome        String?                           // compra | pedido | reserva | resuelto | sin_respuesta | abandonado | derivado
+  topics         String[] @default([])
+  products       String[] @default([])
+  unanswered     String[] @default([])             // preguntas que el bot/equipo no respondió
+  summary        String?
+  messagesSeen   Int      @default(0) @map("messages_seen")
+  lastMessageAt  DateTime? @map("last_message_at")
+  model          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, integrationId, updatedAt])
+  @@map("conversation_insights")
 }

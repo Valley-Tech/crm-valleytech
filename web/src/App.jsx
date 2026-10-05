@@ -9,6 +9,7 @@ import Contacts from './pages/Contacts.jsx';
 import Campaigns from './pages/Campaigns.jsx';
 import Templates from './pages/Templates.jsx';
 import Dashboard from './pages/Dashboard.jsx';
+import Analytics from './pages/Analytics.jsx';
 import Users from './pages/Users.jsx';
 import Bots from './pages/Bots.jsx';
 import BotAI from './pages/BotAI.jsx';
@@ -34,6 +35,7 @@ const ROUTES = [
   { pattern: '/campaigns/:campaignId', page: Campaigns, title: 'Campañas', role: 'owner' },
   { pattern: '/templates', page: Templates, title: 'Plantillas', role: 'viewer' },
   { pattern: '/dashboard', page: Dashboard, title: 'Dashboard', role: 'viewer' },
+  { pattern: '/analytics', page: Analytics, title: 'Analítica de negocio', role: 'viewer' },
   { pattern: '/users', page: Users, title: 'Usuarios', role: 'admin' },
   { pattern: '/team', page: Users, title: 'Usuarios', role: 'admin' },
   { pattern: '/numbers', page: Numbers, title: 'Números de WhatsApp', role: 'superadmin' },

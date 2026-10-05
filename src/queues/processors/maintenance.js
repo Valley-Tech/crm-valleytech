@@ -1,6 +1,7 @@
 import logger from '../../lib/logger.js';
 import { resumeIdleBots } from '../../services/conversations.js';
 import { runBillingCycle } from '../../billing/subscriptions.js';
+import { runInsightsBatch } from '../../analytics/insights.js';
 
 /**
  * Tareas periódicas del worker (cada minuto).
@@ -9,6 +10,11 @@ import { runBillingCycle } from '../../billing/subscriptions.js';
  *  · billing-cycle (cada hora): fin de pruebas, renovaciones, reintentos y suspensiones (Wompi).
  */
 export default async function processMaintenance(job) {
+  if (job.name === 'analytics-insights') {
+    const r = await runInsightsBatch({ limit: 40 });
+    if (r.done || r.failed) logger.info(r, 'Lecturas de IA sobre conversaciones');
+    return r;
+  }
   if (job.name === 'billing-cycle') {
     const summary = await runBillingCycle();
     if (Object.values(summary).some(Boolean)) logger.info(summary, 'Ciclo de cobro de suscripciones');

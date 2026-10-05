@@ -13,6 +13,8 @@ import usersRoutes from './users.routes.js';
 import knowledgeRoutes from './knowledge.routes.js';
 import saasRoutes from './saas.routes.js';
 import billingRoutes from './billing.routes.js';
+import demoRoutes from './demo.routes.js';
+import analyticsRoutes from './analytics.routes.js';
 
 const router = Router();
 
@@ -36,6 +38,8 @@ router.use('/api', campaignRoutes);
 router.use('/api', usersRoutes);
 // Suscripción del cliente y Suscripciones del SuperAdmin. Va bajo /api: su requireAuth solo aplica a la API.
 router.use('/api', billingRoutes);
+router.use('/api', demoRoutes);
+router.use('/api', analyticsRoutes);
 // Antes del router de administración: este exige superadmin a todo lo que pase por él.
 router.use('/api', knowledgeRoutes);
 router.use('/api', adminRoutes);

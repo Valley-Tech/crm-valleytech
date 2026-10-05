@@ -5,6 +5,7 @@ import { useAuth, useToast } from '../store.jsx';
 import { Badge, Button, Field, Loading, Tabs } from '../components/ui.jsx';
 import { I } from '../components/Icons.jsx';
 import { useEmbeddedSignup } from '../lib/embeddedSignup.js';
+import DemoPanel from '../components/DemoPanel.jsx';
 
 /**
  * Bienvenida del cliente del SaaS (primer inicio de sesión):
@@ -99,6 +100,9 @@ export default function Welcome() {
           <div className="row end"><Button type="submit" variant="primary" loading={busy}>Enviar solicitud de chatbot</Button></div>
         </form>
       ) : null}
+
+      {/* Chatbot demo: disponible desde el primer día, mientras se conecta el número real. */}
+      <DemoPanel />
 
       {step === 3 ? (
         <div className="card pad col" style={{ gap: 12 }} id="onboarding-done">

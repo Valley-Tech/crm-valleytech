@@ -12,6 +12,7 @@ import {
 } from '../../services/conversations.js';
 import { rankOf, serializeMessage } from '../../services/messaging.js';
 import { buildBotEvent, dispatchToBots } from '../../services/botGateway.js';
+import { isDemoLine, handleDemoInbound } from '../../demo/engine.js';
 import { syncRecipientFromMessage } from '../../services/campaigns.js';
 import { noteUnknownPhoneNumber, touchIntegrationActivity, notePartnerAdded, clearPartnerAdded } from '../../services/webhookDiagnostics.js';
 import { describeMetaError } from '../../lib/metaErrors.js';
@@ -230,6 +231,12 @@ async function handleIncomingMessage(integration, value, incoming, options = {})
   const botResponds = await shouldBotRespond(updatedConversation);
   // Cliente escribió mientras un humano atiende: la pausa vuelve a contar desde cero.
   if (!botResponds) await extendBotPause({ tenantId, conversation: updatedConversation });
+
+  // Línea de demos del SaaS: la atiende el chatbot demo interno, no los bots externos.
+  if (botResponds && (await isDemoLine(integration))) {
+    await handleDemoInbound({ tenantId, integration, conversation: updatedConversation, contact, message, incoming });
+    return { messageId: message.id, demo: true };
+  }
 
   if (!options.skipBots && botResponds) {
     const payload = buildBotEvent({

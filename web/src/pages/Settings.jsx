@@ -20,6 +20,7 @@ export default function Settings() {
 
   return (
     <>
+      <DemoLineCard />
       <div className="grid cols-2">
         <div className="card">
           <div className="card-head">
@@ -87,5 +88,43 @@ function QuickReplyModal({ item, onClose, onDone }) {
         <div className="row end"><Button variant="primary" type="submit" loading={busy}>Guardar</Button></div>
       </form>
     </Modal>
+  );
+}
+
+
+/** Línea de demos del SaaS: el número de ValleyTech que atiende el chatbot demo interno. */
+function DemoLineCard() {
+  const toast = useToast();
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => get('/api/admin/demo-line').then(setData).catch((e) => toast(e.message, { error: true }));
+  useEffect(() => { load(); }, []);
+  if (!data) return null;
+  async function choose(integrationId) {
+    setBusy(true);
+    try { await patch('/api/admin/demo-line', { integrationId: integrationId || null }); toast(integrationId ? 'Línea de demos guardada' : 'Línea de demos desactivada'); load(); } catch (err) { toast(err.message, { error: true }); } finally { setBusy(false); }
+  }
+  const free = data.integrations.filter((i) => !i.bots.length);
+  return (
+    <div className="card pad" style={{ marginBottom: 16 }} id="demo-line">
+      <div className="row between wrap" style={{ gap: 10 }}>
+        <div>
+          <h3 style={{ margin: 0 }}>Línea de demos (SaaS)</h3>
+          <p className="small muted" style={{ margin: '4px 0 0' }}>Número de WhatsApp de ValleyTech con el que los clientes nuevos prueban su chatbot demo desde Bienvenida. El CRM lo atiende con el demo interno (restaurante, tienda o e-commerce) y solo responde al WhatsApp registrado de cada cliente. Sirve el número de prueba de Meta o cualquier número tuyo sin chatbot asignado.</p>
+        </div>
+        <select className="select" value={data.line?.id ?? ''} disabled={busy} onChange={(e) => choose(e.target.value)} style={{ minWidth: 260 }}>
+          <option value="">— Sin línea de demos —</option>
+          {free.map((i) => <option key={i.id} value={i.id}>{i.displayPhoneNumber} · {i.verifiedName ?? 'sin nombre'}{i.active ? '' : ' (inactivo)'}</option>)}
+        </select>
+      </div>
+      {data.demos.length ? (
+        <div className="table-wrap" style={{ marginTop: 12 }}>
+          <table className="table">
+            <thead><tr><th>Negocio</th><th>Vertical</th><th>WhatsApp del dueño</th><th>Mensajes</th><th>Pedidos</th><th>Estado</th><th>Vence</th></tr></thead>
+            <tbody>{data.demos.map((d) => <tr key={d.id}><td>{d.businessName}<div className="tiny faint">{d.subscription?.customerEmail}</div></td><td>{d.verticalName}</td><td className="mono">{d.ownerPhone}</td><td>{d.stats.messages}</td><td>{d.stats.orders.length}</td><td>{d.status}</td><td>{new Date(d.activeUntil).toLocaleDateString('es-CO')}</td></tr>)}</tbody>
+          </table>
+        </div>
+      ) : <div className="small faint" style={{ marginTop: 10 }}>Ningún cliente ha activado un demo todavía.</div>}
+    </div>
   );
 }

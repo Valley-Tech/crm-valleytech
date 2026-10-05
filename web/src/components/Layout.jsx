@@ -17,6 +17,7 @@ const NAV = [
   { to: '/templates', label: 'Plantillas', icon: I.templates, role: 'viewer' },
   { section: 'Análisis' },
   { to: '/dashboard', label: 'Dashboard', icon: I.dashboard, role: 'viewer' },
+  { to: '/analytics', label: 'Analítica', icon: I.chart, role: 'viewer' },
   { section: 'Configuración' },
   { to: '/numbers', label: 'Números de WhatsApp', icon: I.numbers, role: 'superadmin' },
   { to: '/bots', label: 'Chatbots', icon: I.bots, role: 'owner' },
