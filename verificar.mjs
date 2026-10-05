@@ -78,6 +78,21 @@ if (fs.existsSync(gitignore)) {
   }
 }
 
+// 6. En $queryRaw, un parámetro comparado con una columna enum de Postgres necesita cast
+//    explícito (::"MessageSource", ::"MessageDirection", …). Sin él Postgres responde 42883
+//    "operator does not exist: enum = text" (v3.1.1).
+const columnasEnum = ['source', 'direction', 'status', 'role', 'channel', 'kind'];
+for (const archivo of archivos) {
+  const codigo = fs.readFileSync(archivo, 'utf8');
+  if (!codigo.includes('queryRaw') && !codigo.includes('executeRaw')) continue;
+  const re = new RegExp(`\\b(?:[a-z]\\.)?(${columnasEnum.join('|')})\\s*=\\s*\\$\\{[^}]+\\}(?!::)`, 'g');
+  let m;
+  while ((m = re.exec(codigo))) {
+    const linea = codigo.slice(0, m.index).split('\n').length;
+    problemas.push(`${path.relative(raiz, archivo)}:${linea}  "${m[0]}" compara un parámetro con una columna enum sin cast; usa \${valor}::"NombreDelEnum"`);
+  }
+}
+
 console.log('');
 if (problemas.length === 0) {
   console.log('✔ Todo en orden. El proyecto está completo y listo para subir.');

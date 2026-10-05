@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma.js';
 import { integrationWhere, messageWhere, contactWhere } from '../services/access.js';
 import { parseStoredProducts } from '../ai/knowledge.js';
+import logger from '../lib/logger.js';
 
 /**
  * Analítica de negocio (BMC: "dashboard de pedidos", "reporte mensual de pedidos
@@ -154,7 +155,11 @@ export async function businessMetrics({ tenantId, scope, from, to }) {
 }
 
 async function firstResponse({ tenantId, scope, from, to, source }) {
-  const rows = await prisma.$queryRaw(Prisma.sql`
+  // Nota: `source` es un enum de Postgres (MessageSource); el parámetro llega como text y
+  // necesita el cast explícito, si no Postgres responde 42883 "operator does not exist".
+  let rows;
+  try {
+    rows = await prisma.$queryRaw(Prisma.sql`
     SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (o.first_out - i.first_in)))::float AS median,
            AVG(EXTRACT(EPOCH FROM (o.first_out - i.first_in)))::float AS avg, COUNT(*)::int AS n
     FROM (
@@ -163,9 +168,14 @@ async function firstResponse({ tenantId, scope, from, to, source }) {
       GROUP BY m.conversation_id) i
     JOIN (
       SELECT conversation_id, MIN(created_at) AS first_out FROM messages
-      WHERE tenant_id = ${tenantId} AND direction = 'outbound' AND source = ${source} AND created_at >= ${from}
+      WHERE tenant_id = ${tenantId} AND direction = 'outbound' AND source = ${source}::"MessageSource" AND created_at >= ${from}
       GROUP BY conversation_id) o ON o.conversation_id = i.conversation_id
     WHERE o.first_out > i.first_in`);
+  } catch (err) {
+    // Métrica secundaria: no debe tumbar toda la analítica.
+    logger.warn({ err: err.message, source }, 'analytics: no se pudo calcular la primera respuesta');
+    return { median: null, avg: null, n: 0, error: err.message };
+  }
   return { median: rows?.[0]?.median ?? null, avg: rows?.[0]?.avg ?? null, n: rows?.[0]?.n ?? 0 };
 }
 
