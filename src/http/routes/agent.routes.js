@@ -15,6 +15,7 @@ import { resolveConfig, applyPatch, capabilities, ENGINES } from '../../agent/co
 import { validatePrivateKey, normalizePem } from '../../agent/flowCrypto.js';
 import { handleAgentInbound } from '../../agent/orchestrator.js';
 import { describe } from '../../agent/messages.js';
+import { resolveProvider } from '../../agent/llm.js';
 import { syncMetaCatalog, hintFor, sourceUrlFor } from '../../agent/catalogSync.js';
 
 /**
@@ -57,6 +58,9 @@ async function serialize(bot) {
     flow: { endpointUrl: `${env.PUBLIC_URL}/webhooks/flows/${bot.id}`, hasKey: Boolean(bot.flowPrivateKeyEnc) },
     status: {
       geminiConfigured: Boolean(env.GEMINI_API_KEY),
+      claudeConfigured: Boolean(env.ANTHROPIC_API_KEY),
+      // Proveedor que usa el agente (el elegido en "IA y conocimiento"; si no tiene clave, el otro).
+      ai: resolveProvider(bot, { modelOverride: cfg.ai.model }),
       knowledge: readiness,
       products: products.length,
       wompi: wompiConfigured(),

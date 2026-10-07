@@ -1,9 +1,8 @@
 import prisma from '../lib/prisma.js';
-import env from '../config/env.js';
 import logger from '../lib/logger.js';
 import { sendOutbound } from '../services/messaging.js';
 import { pauseBot } from '../services/conversations.js';
-import { generate as geminiGenerate } from '../ai/gemini.js';
+import { generateText, defaultProvider } from '../agent/llm.js';
 import { shortlist, normalize } from '../ai/products.js';
 import { VERTICALS } from './verticals.js';
 
@@ -370,7 +369,7 @@ async function ask(ctx, text) {
 }
 
 async function aiAnswer(ctx, text) {
-  if (!env.GEMINI_API_KEY) return null;
+  if (!defaultProvider()) return null;
   const p = ctx.profile;
   const items = (p.items ?? []).map((i) => `- ${i.name} (${i.category}): ${fmt(i.price)}${i.description ? ` — ${i.description}` : ''}`).join('\n');
   const system = `Eres el asistente virtual de WhatsApp de "${ctx.demo.businessName}", un negocio tipo ${ctx.vertical.name.toLowerCase()} en Colombia. Tono: ${p.tone || 'cercano y amable'}. Responde en máximo 500 caracteres, en español, con formato de WhatsApp (negrita con *asteriscos*). Usa SOLO esta información; si no sabes algo, dilo y ofrece pasar con una persona.
@@ -379,7 +378,7 @@ Dirección: ${p.address || 'no indicada'} · Horario: ${p.hours || 'no indicado'
 ${ctx.vertical.itemsWord.toUpperCase()}:
 ${items}`;
   try {
-    const r = await geminiGenerate({ model: env.GEMINI_MODEL, systemInstruction: system, contents: [{ role: 'user', parts: [{ text }] }], generationConfig: { temperature: 0.4 } });
+    const r = await generateText({ system, prompt: text, temperature: 0.4 });
     return r.text?.trim() || null;
   } catch (err) {
     logger.warn({ err: err.message }, 'Demo: IA no disponible');

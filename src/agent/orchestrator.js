@@ -1,5 +1,4 @@
 import prisma from '../lib/prisma.js';
-import env from '../config/env.js';
 import logger from '../lib/logger.js';
 import { sendOutbound } from '../services/messaging.js';
 import { pauseBot } from '../services/conversations.js';
@@ -7,7 +6,7 @@ import { publishEvent } from '../realtime/events.js';
 import { notifyTeam } from '../billing/emails.js';
 import { markAsRead } from '../whatsapp/messages.js';
 import { metaCredentials } from '../whatsapp/credentials.js';
-import { generate as geminiGenerate } from '../ai/gemini.js';
+import { resolveProvider, runAgentLoop, logProvider } from './llm.js';
 import { toWhatsAppText, conversationHistory, loadProducts, aiReadiness } from '../ai/knowledge.js';
 import { normalize } from '../ai/products.js';
 import { resolveConfig, capabilities } from './config.js';
@@ -308,41 +307,33 @@ export function systemPrompt(ctx) {
 
 async function withAi(ctx) {
   const { cfg, bot } = ctx;
-  if (!env.GEMINI_API_KEY) {
+  // El proveedor lo elige el chatbot en "IA y conocimiento" (Gemini o Claude); si le falta la clave, se usa el otro.
+  const llm = resolveProvider(bot, { modelOverride: cfg.ai.model });
+  if (!llm.configured) {
     ctx.decision = 'IA sin clave → menú';
     ctx.queue(M.buttons('Cuéntame qué necesitas o elige una opción 👇', cfg.welcome.menu));
     return;
   }
+  logProvider(bot, llm);
   ctx.knowledgeReady = (await aiReadiness(bot).catch(() => ({ ready: false }))).ready;
   const tools = declarations(ctx);
   const history = ctx.dryRun ? ctx.history ?? [] : await conversationHistory(ctx.conversation.id, cfg.ai.historyTurns);
-  const contents = [...history, { role: 'user', parts: [{ text: ctx.text.slice(0, 4000) }] }];
   const system = systemPrompt(ctx);
-  const model = cfg.ai.model || bot.aiModel || env.GEMINI_MODEL;
-  const usage = { tokensIn: 0, tokensOut: 0, model: null };
-  const texts = [];
-  const calls = [];
-
   const deadline = Date.now() + (cfg.ai.timeoutMs ?? 15000);
-  for (let round = 0; round <= cfg.ai.maxToolRounds; round += 1) {
-    const remaining = deadline - Date.now();
-    if (remaining < 1500) throw new Error('timeout de la IA');
-    const r = await geminiGenerate({ model, systemInstruction: system, contents, tools, generationConfig: { temperature: bot.aiTemperature ?? 0.5 }, timeout: remaining });
-    usage.model = r.model;
-    usage.tokensIn += r.usage?.promptTokenCount ?? 0;
-    usage.tokensOut += r.usage?.candidatesTokenCount ?? 0;
-    if (r.text) texts.push(r.text);
-    if (!r.functionCalls?.length || round === cfg.ai.maxToolRounds) break;
 
-    contents.push({ role: 'model', parts: r.parts.filter((p) => p.functionCall || (p.text && !p.thought)) });
-    const responses = [];
-    for (const call of r.functionCalls) {
-      calls.push(call.name);
-      const result = await execute(ctx, call.name, call.args);
-      responses.push({ functionResponse: { name: call.name, response: result && typeof result === 'object' ? result : { result } } });
-    }
-    contents.push({ role: 'user', parts: responses });
-  }
+  const { texts, calls, usage: u, model } = await runAgentLoop({
+    provider: llm.provider,
+    model: llm.model,
+    system,
+    history,
+    userText: ctx.text.slice(0, 4000),
+    tools,
+    temperature: bot.aiTemperature ?? 0.5,
+    deadline,
+    maxRounds: cfg.ai.maxToolRounds,
+    onCall: (name, args) => execute(ctx, name, args),
+  });
+  const usage = { ...u, model: `${llm.provider}:${model}${llm.fallback ? ` (${llm.fallback})` : ''}` };
 
   ctx.ai = usage;
   // El modelo puede hablar en varias rondas (antes y después de usar herramientas): se juntan sin repetir.

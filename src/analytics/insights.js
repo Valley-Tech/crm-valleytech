@@ -3,6 +3,7 @@ import env from '../config/env.js';
 import logger from '../lib/logger.js';
 import { generate as geminiGenerate } from '../ai/gemini.js';
 import { generate as claudeGenerate } from '../ai/claude.js';
+import { defaultProvider } from '../agent/llm.js';
 
 /**
  * Lecturas de la IA sobre conversaciones (satisfacción, intención, resultado,
@@ -35,7 +36,8 @@ async function classify(transcript) {
   const prompt = `CONVERSACIÓN:\n${transcript}`;
   let raw;
   let model;
-  if (env.GEMINI_API_KEY) {
+  // Proveedor por defecto del CRM (AI_DEFAULT_PROVIDER o el primero con clave).
+  if (defaultProvider() === 'gemini') {
     const r = await geminiGenerate({ model: env.GEMINI_MODEL, systemInstruction: SYSTEM, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
     raw = r.text; model = r.model;
   } else {

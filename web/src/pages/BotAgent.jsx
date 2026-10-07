@@ -105,7 +105,11 @@ export default function BotAgent({ params }) {
 
       <div className="card pad">
         <div className="row wrap" style={{ gap: 8 }}>
-          <Badge tone={status.geminiConfigured ? 'ok' : 'crit'}>{status.geminiConfigured ? 'Gemini listo' : 'Falta GEMINI_API_KEY'}</Badge>
+          {status.ai?.configured ? (
+            status.ai.fallback
+              ? <Badge tone="warn" title={status.ai.fallback}>{status.ai.wanted === 'claude' ? 'Claude' : 'Gemini'} sin clave → usa {status.ai.label}</Badge>
+              : <Badge tone="ok" title="Se cambia en IA y conocimiento → Proveedor de IA">IA: {status.ai.label} · {status.ai.model}</Badge>
+          ) : <Badge tone="crit">Sin clave de IA (GEMINI_API_KEY o ANTHROPIC_API_KEY)</Badge>}
           <Badge tone={status.products ? 'ok' : 'warn'}>{status.products ? `${status.products} productos en el CRM` : 'Sin productos en el CRM (sincroniza desde Meta)'}</Badge>
           <Badge tone={status.knowledge?.ready ? 'ok' : ''}>{status.knowledge?.ready ? 'Conocimiento listo' : 'Sin conocimiento indexado'}</Badge>
           <Badge tone={caps.catalog ? 'ok' : 'warn'}>{caps.catalog ? 'Catálogo de WhatsApp' : 'Catálogo sin configurar'}</Badge>
@@ -276,7 +280,7 @@ export default function BotAgent({ params }) {
           </div>
           <h3 style={{ margin: '8px 0 0' }}>Ajustes de la IA</h3>
           <div className="grid2">
-            <Field label="Modelo (vacío = el del CRM)"><input className="input mono" value={cfg.ai.model} onChange={(e) => set('ai', 'model', e.target.value)} placeholder="gemini-3.8-flash" /></Field>
+            <Field label="Modelo (vacío = el elegido en IA y conocimiento)" hint="El proveedor (Gemini o Claude) se elige en IA y conocimiento → Proveedor de IA; aquí solo puedes fijar otro modelo del mismo proveedor."><input className="input mono" value={cfg.ai.model} onChange={(e) => set('ai', 'model', e.target.value)} placeholder={status.ai?.provider === 'claude' ? 'claude-haiku-4-5-20251001' : 'gemini-3.8-flash'} /></Field>
             <Field label="Rondas de herramientas por mensaje (1–4)"><input className="input" type="number" min={1} max={4} value={cfg.ai.maxToolRounds} onChange={(e) => set('ai', 'maxToolRounds', Number(e.target.value) || 2)} /></Field>
             <Field label="Tiempo máximo (ms)"><input className="input" type="number" min={3000} max={60000} step={1000} value={cfg.ai.timeoutMs} onChange={(e) => set('ai', 'timeoutMs', Number(e.target.value) || 15000)} /></Field>
             <Field label="Mensajes de historial que ve la IA"><input className="input" type="number" min={2} max={40} value={cfg.ai.historyTurns} onChange={(e) => set('ai', 'historyTurns', Number(e.target.value) || 12)} /></Field>
@@ -285,7 +289,7 @@ export default function BotAgent({ params }) {
         </div>
       ) : null}
 
-      {tab === 'probar' ? <Console botId={botId} disabled={!status.geminiConfigured} /> : null}
+      {tab === 'probar' ? <Console botId={botId} disabled={!status.ai?.configured} /> : null}
     </>
   );
 }
@@ -421,7 +425,7 @@ function Console({ botId, disabled }) {
         <Button type="submit" variant="primary" loading={busy} disabled={!draft.trim()}><I.send /></Button>
         <Button type="button" onClick={reset}>Reiniciar</Button>
       </form>
-      {disabled ? <div className="callout warn small">Sin GEMINI_API_KEY la IA no responde: solo funcionan las reglas (bienvenida, menú, carrito, asesor).</div> : null}
+      {disabled ? <div className="callout warn small">Sin clave de IA (GEMINI_API_KEY o ANTHROPIC_API_KEY) la IA no responde: solo funcionan las reglas (bienvenida, menú, carrito, asesor).</div> : null}
     </div>
   );
 }

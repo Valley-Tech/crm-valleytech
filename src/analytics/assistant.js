@@ -1,6 +1,4 @@
-import env from '../config/env.js';
-import { generate as geminiGenerate } from '../ai/gemini.js';
-import { generate as claudeGenerate } from '../ai/claude.js';
+import { generateText } from '../agent/llm.js';
 
 /**
  * Asistente de inteligencia de negocio: responde preguntas del dueño sobre SUS
@@ -53,15 +51,9 @@ Reglas:
 - Si el periodo tiene pocos datos, dilo y sugiere qué medir.`;
 
 async function complete({ system, prompt, maxTokens = 1200 }) {
-  if (env.GEMINI_API_KEY) {
-    const r = await geminiGenerate({ model: env.GEMINI_MODEL, systemInstruction: system, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3 } });
-    return { text: r.text, model: r.model };
-  }
-  if (env.ANTHROPIC_API_KEY) {
-    const r = await claudeGenerate({ system, messages: [{ role: 'user', content: prompt }], temperature: 0.3, maxTokens });
-    return { text: r.text, model: r.model };
-  }
-  throw new Error('Configura GEMINI_API_KEY o ANTHROPIC_API_KEY para usar el asistente.');
+  // Proveedor por defecto del CRM (AI_DEFAULT_PROVIDER o el primero con clave).
+  const r = await generateText({ system, prompt, temperature: 0.3, maxTokens });
+  return { text: r.text, model: `${r.provider}:${r.model}` };
 }
 
 /** Pregunta libre del dueño ("¿qué platos se venden menos?", "¿cómo mejoro la satisfacción?"). */

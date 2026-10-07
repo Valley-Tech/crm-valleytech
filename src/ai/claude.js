@@ -76,7 +76,7 @@ const isModelNotFound = (err) => err.status === 404 || (err.type === 'not_found_
  *  messages: [{ role:'user'|'assistant', content: string | bloques }]
  * Devuelve { text, model, stopReason, usage, raw }.
  */
-export async function generate({ model, models, system, messages, maxTokens = 1024, temperature = 0.4, key } = {}) {
+export async function generate({ model, models, system, messages, tools, toolChoice, maxTokens = 1024, temperature = 0.4, key, timeout } = {}) {
   const candidates = [...new Set([model, env.CLAUDE_MODEL, ...(models ?? CLAUDE_FALLBACKS)].filter(Boolean))];
   let lastError;
   for (const candidate of candidates) {
@@ -86,10 +86,14 @@ export async function generate({ model, models, system, messages, maxTokens = 10
         max_tokens: maxTokens,
         temperature,
         ...(system ? { system } : {}),
+        // Herramientas (tool use): [{ name, description, input_schema }]
+        ...(tools?.length ? { tools } : {}),
+        ...(toolChoice ? { tool_choice: toolChoice } : {}),
         messages,
-      }, { key });
+      }, { key, ...(timeout ? { timeout } : {}) });
       const text = (raw.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
-      return { text, model: raw.model ?? candidate, stopReason: raw.stop_reason, usage: raw.usage ?? {}, raw };
+      const toolUses = (raw.content ?? []).filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, args: b.input ?? {} }));
+      return { text, toolUses, content: raw.content ?? [], model: raw.model ?? candidate, stopReason: raw.stop_reason, usage: raw.usage ?? {}, raw };
     } catch (err) {
       lastError = err;
       if (isModelNotFound(err) && candidates.length > 1) {
