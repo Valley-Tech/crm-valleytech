@@ -448,6 +448,7 @@ function serializeBot(bot) {
     name: bot.name,
     channel: bot.channel,
     endpointUrl: bot.endpointUrl,
+    engine: bot.engine ?? 'external',
     metaIntegrationId: bot.metaIntegrationId ?? null,
     apiKeyPrefix: bot.apiKeyPrefix,
     active: bot.active,
@@ -479,11 +480,14 @@ router.post(
     const input = z
       .object({
         name: z.string().min(2).max(80),
-        endpointUrl: z.string().url(),
+        // Motor nativo (v3.2): el CRM atiende el número; no hace falta endpoint.
+        engine: z.enum(['external', 'native']).default('external'),
+        endpointUrl: z.string().url().optional(),
         channel: z.enum(['whatsapp', 'instagram']).default('whatsapp'),
         metaIntegrationId: z.string().uuid().nullable().optional(),
       })
       .parse(req.body);
+    if (input.engine === 'external' && !input.endpointUrl) throw badRequest('Un chatbot externo necesita la URL de su endpoint');
 
     if (input.metaIntegrationId) {
       const owned = await prisma.metaIntegration.findFirst({ where: { id: input.metaIntegrationId, tenantId: req.auth.tenantId } });
@@ -498,7 +502,8 @@ router.post(
         tenantId: req.auth.tenantId,
         name: input.name,
         channel: input.channel,
-        endpointUrl: input.endpointUrl,
+        engine: input.engine,
+        endpointUrl: input.endpointUrl ?? 'native://crm',
         metaIntegrationId: input.metaIntegrationId ?? null,
         signingSecret: encryptSecret(signingSecret),
         apiKeyHash: apiKey.hash,
@@ -556,6 +561,7 @@ router.patch(
       .object({
         name: z.string().min(2).max(80).optional(),
         endpointUrl: z.string().url().optional(),
+        engine: z.enum(['external', 'native']).optional(),
         active: z.boolean().optional(),
         metaIntegrationId: z.string().uuid().nullable().optional(),
       })

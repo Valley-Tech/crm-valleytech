@@ -65,6 +65,8 @@ export async function dispatchToBots({ tenantId, channel, payload, integrationId
       tenantId,
       channel,
       active: true,
+      // Los bots con motor nativo los atiende el CRM (src/agent); no se les despacha nada.
+      engine: { not: 'native' },
       OR: [{ metaIntegrationId: null }, ...(integrationId ? [{ metaIntegrationId: integrationId }] : [])],
     },
   });

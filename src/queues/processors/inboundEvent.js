@@ -13,6 +13,7 @@ import {
 import { rankOf, serializeMessage } from '../../services/messaging.js';
 import { buildBotEvent, dispatchToBots } from '../../services/botGateway.js';
 import { isDemoLine, handleDemoInbound } from '../../demo/engine.js';
+import { nativeBotFor, handleAgentInbound } from '../../agent/orchestrator.js';
 import { syncRecipientFromMessage } from '../../services/campaigns.js';
 import { noteUnknownPhoneNumber, touchIntegrationActivity, notePartnerAdded, clearPartnerAdded } from '../../services/webhookDiagnostics.js';
 import { describeMetaError } from '../../lib/metaErrors.js';
@@ -236,6 +237,15 @@ async function handleIncomingMessage(integration, value, incoming, options = {})
   if (botResponds && (await isDemoLine(integration))) {
     await handleDemoInbound({ tenantId, integration, conversation: updatedConversation, contact, message, incoming });
     return { messageId: message.id, demo: true };
+  }
+
+  // Motor nativo (v3.2): el CRM atiende el número con reglas + IA vigilante.
+  if (botResponds) {
+    const nativeBot = await nativeBotFor(integration);
+    if (nativeBot) {
+      const r = await handleAgentInbound({ tenantId, integration, bot: nativeBot, conversation: updatedConversation, contact, message, incoming });
+      return { messageId: message.id, agent: true, decision: r.trace?.decision };
+    }
   }
 
   if (!options.skipBots && botResponds) {

@@ -540,3 +540,11 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .ana-md p { margin: 0 0 8px; } .ana-md ul { margin: 0 0 8px; padding-left: 18px; } .ana-md h3, .ana-md h4 { margin: 10px 0 4px; font-size: 1rem; }
 .sent-bar { display: flex; gap: 4px; align-items: flex-end; height: 48px; }
 .sent-bar div { flex: 1; background: var(--viz-1); border-radius: 3px 3px 0 0; min-height: 2px; }
+
+/* ---- Agente IA (v3.2) ---- */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+.trace-list { display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow: auto; }
+.trace-item { border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; background: var(--rule); font-size: 0.86rem; }
+.trace-item .tools { margin-top: 4px; }
+.trace-item .tools code { font-size: 0.78rem; }

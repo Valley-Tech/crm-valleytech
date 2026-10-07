@@ -6,6 +6,7 @@ import { useAuth, useToast, hasRole } from '../store.jsx';
 import { Avatar, Badge, Button, Chips, Empty, Loading, Switch, Menu, Confirm, ChannelTag, useMediaQuery, MOBILE_QUERY, fmtTime, fmtDateTime, fmtPhone, CONV_STATUS, STAGES, Tag, TagList } from '../components/ui.jsx';
 import { MessageBubble } from '../components/MessageBubble.jsx';
 import { TemplatePicker } from '../components/TemplatePicker.jsx';
+import AgentTracesModal from '../components/AgentTraces.jsx';
 import { I } from '../components/Icons.jsx';
 
 const FILTERS = [
@@ -437,6 +438,7 @@ function Thread({ conversation: c, messages, onBack, onTogglePanel, onToggleBot,
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showTraces, setShowTraces] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const scrollRef = useRef(null);
   const fileRef = useRef(null);
@@ -561,6 +563,7 @@ function Thread({ conversation: c, messages, onBack, onTogglePanel, onToggleBot,
             trigger={<Button variant="ghost" className="icon" aria-label="Más opciones"><I.more /></Button>}
             items={[
               { label: 'Info del contacto', icon: <I.info />, onClick: onTogglePanel },
+              { label: '¿Por qué respondió el bot?', icon: <I.bots />, onClick: () => setShowTraces(true) },
               canWrite ? { label: c.botActive ? 'Pausar bot' : 'Reactivar bot', icon: c.botActive ? <I.pause /> : <I.play />, onClick: onToggleBot } : null,
               canWrite ? { label: c.status === 'closed' ? 'Reabrir conversación' : 'Cerrar conversación', icon: <I.archive />, onClick: () => onUpdate({ status: c.status === 'closed' ? 'open' : 'closed' }) } : null,
               canWrite ? { divider: true } : null,
@@ -631,6 +634,7 @@ function Thread({ conversation: c, messages, onBack, onTogglePanel, onToggleBot,
       ) : null}
 
       {showTemplates ? <TemplatePicker onClose={() => setShowTemplates(false)} onSend={sendTemplate} contact={c.contact} integrationId={c.integration?.id ?? null} /> : null}
+      {showTraces ? <AgentTracesModal conversationId={c.id} onClose={() => setShowTraces(false)} /> : null}
     </>
   );
 }

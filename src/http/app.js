@@ -7,6 +7,7 @@ import cors from 'cors';
 import pinoHttp from 'pino-http';
 import logger from '../lib/logger.js';
 import metaWebhookRoutes from '../webhooks/meta.routes.js';
+import flowsWebhookRoutes from '../webhooks/flows.routes.js';
 import healthRoutes from './routes/health.routes.js';
 import apiRoutes from './routes/index.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
@@ -39,6 +40,8 @@ export function createApp() {
   // cuerpo crudo para verificar la firma HMAC de Meta. Si express.json()
   // corriera primero, ya habría consumido el stream.
   app.use(metaWebhookRoutes);
+  // Endpoint de Flows de los chatbots nativos: también con cuerpo crudo (firma de Meta).
+  app.use(flowsWebhookRoutes);
 
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));

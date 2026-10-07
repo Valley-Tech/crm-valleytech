@@ -136,6 +136,8 @@ model Tenant {
   insights         ConversationInsight[]
 
   @@map("tenants")
+  agentOrders   AgentOrder[]
+  agentTraces   AgentTrace[]
 }
 
 // ---------------------------------------------------------------------------
@@ -262,12 +264,21 @@ model BotIntegration {
   aiMaxChars      Int      @default(600) @map("ai_max_chars")
   // Almacén de File Search de Gemini (fileSearchStores/...) con los documentos del bot.
   fileSearchStore String?  @map("file_search_store")
+  // --- Motor (v3.2) -----------------------------------------------------------
+  // external: el bot corre en su propio servidor (Bot Gateway).
+  // native:   el CRM atiende el número con el motor del agente (src/agent): reglas + IA con herramientas.
+  engine          String   @default("external")
+  agentConfig     Json?    @map("agent_config")          // persona, bienvenida, horario, catálogo, checkout, pagos, hoja…
+  flowPrivateKeyEnc String? @map("flow_private_key_enc") // clave privada del endpoint de Flows (cifrada)
+  flowPassphraseEnc String? @map("flow_passphrase_enc")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   metaIntegration MetaIntegration? @relation(fields: [metaIntegrationId], references: [id], onDelete: SetNull)
   knowledge       KnowledgeSource[]
+  agentOrders     AgentOrder[]
+  agentTraces     AgentTrace[]
 
   @@index([tenantId, channel, active])
   @@map("bot_integrations")
@@ -758,4 +769,69 @@ model ConversationInsight {
 
   @@index([tenantId, integrationId, updatedAt])
   @@map("conversation_insights")
+}
+
+// ---------------------------------------------------------------------------
+// AgentOrder: pedido tomado por el motor nativo (carrito del catálogo de
+// WhatsApp o pedido conversacional). Queda en el CRM y, si el bot lo tiene
+// configurado, en Google Sheets. La referencia es la de Wompi cuando se paga en línea.
+// ---------------------------------------------------------------------------
+model AgentOrder {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  botId          String   @map("bot_id")
+  conversationId String   @map("conversation_id")
+  contactId      String?  @map("contact_id")
+  code           String                          // ORD-1234 (lo ve el cliente)
+  reference      String   @unique                // referencia de pago (Wompi)
+  source         String   @default("catalog")    // catalog | conversational
+  items          Json                            // [{ id, name, qty, price, currency }]
+  itemsText      String   @map("items_text")     // "2 × Producto — $x" por línea
+  subtotal       Int      @default(0)
+  delivery       Int      @default(0)
+  total          Int      @default(0)
+  customer       Json?                           // { name, phone, address, notes }
+  paymentMethod  String?  @map("payment_method") // efectivo | transferencia | pse
+  status         String   @default("draft")      // draft | received | pending_payment | paid | declined | cancelled
+  paymentUrl     String?  @map("payment_url")
+  wompiTransactionId String? @map("wompi_transaction_id")
+  sheet          Json?                           // { spreadsheetId, sheetName, row }
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bot    BotIntegration @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, botId, createdAt])
+  @@index([conversationId, createdAt])
+  @@map("agent_orders")
+}
+
+// ---------------------------------------------------------------------------
+// AgentTrace: por qué respondió el motor lo que respondió (regla o IA, qué
+// herramientas usó, cuánto costó). Se muestra en la bandeja.
+// ---------------------------------------------------------------------------
+model AgentTrace {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  botId          String   @map("bot_id")
+  conversationId String   @map("conversation_id")
+  messageId      String?  @map("message_id")      // mensaje entrante que lo originó
+  kind           String                           // rule | ai | error | skip
+  input          String?                          // texto o tipo del mensaje entrante
+  decision       String                           // resumen legible ("bienvenida", "IA + enviar_catalogo", …)
+  tools          Json?                            // [{ name, args, ok, ms }]
+  replies        Int      @default(0)
+  model          String?
+  tokensIn       Int?     @map("tokens_in")
+  tokensOut      Int?     @map("tokens_out")
+  ms             Int?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bot    BotIntegration @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([tenantId, botId, createdAt])
+  @@map("agent_traces")
 }

@@ -49,7 +49,7 @@ function OwnerBots() {
                   <td>{b.integration ? <><span className="mono">{b.integration.displayPhoneNumber}</span><div className="tiny faint">{b.integration.verifiedName}</div></> : <span className="faint">todos los números</span>}</td>
                   <td>{b.active ? <Badge tone="ok">activo</Badge> : <Badge tone="crit">inactivo</Badge>}</td>
                   <td><span className="row"><Switch on={b.aiEnabled} onChange={(v) => toggleAi(b, v)} />{b.aiEnabled ? <Badge tone="ok">activa</Badge> : <Badge>apagada</Badge>}</span></td>
-                  <td><Button size="sm" onClick={() => navigate(`/bots/${b.id}/ai`)} title="Instrucciones, preguntas frecuentes, archivos y sitios web"><I.bots /> Conocimiento{b.knowledgeCount ? <Badge>{b.knowledgeCount}</Badge> : null}</Button></td>
+                  <td><span className="row"><Button size="sm" onClick={() => navigate(`/bots/${b.id}/ai`)} title="Instrucciones, preguntas frecuentes, archivos y sitios web"><I.bots /> Conocimiento{b.knowledgeCount ? <Badge>{b.knowledgeCount}</Badge> : null}</Button><Button size="sm" onClick={() => navigate(`/bots/${b.id}/agent`)} title="Bienvenida, catálogo, pedidos, horario, asesor y consola de prueba">Agente IA</Button></span></td>
                   <td className="small">{fmtDateTime(b.lastDispatchAt)}</td>
                 </tr>
               ))}
@@ -112,14 +112,14 @@ function AdminBots() {
               {items.map((b) => (
                 <tr key={b.id}>
                   <td>{b.name} <Badge>{b.channel}</Badge></td>
-                  <td className="mono small">{b.endpointUrl}</td>
+                  <td className="mono small">{b.engine === 'native' ? <Badge tone="ok">motor nativo (CRM)</Badge> : b.endpointUrl}</td>
                   <td>
                     <select className="input small" value={b.metaIntegrationId ?? ''} onChange={(e) => assign(b, e.target.value)} title={numberLabel(b.metaIntegrationId)}>
                       <option value="">Todos los números</option>
                       {numbers.map((n) => <option key={n.id} value={n.id}>{n.displayPhoneNumber || n.phoneNumberId} · {n.verifiedName || ''}</option>)}
                     </select>
                   </td>
-                  <td><Button size="sm" onClick={() => navigate(`/bots/${b.id}/ai`)} title="Instrucciones, preguntas frecuentes, archivos y sitios web">{b.aiEnabled ? <Badge tone="ok">activa</Badge> : <Badge>apagada</Badge>} Conocimiento</Button></td>
+                  <td><span className="row"><Button size="sm" onClick={() => navigate(`/bots/${b.id}/ai`)} title="Instrucciones, preguntas frecuentes, archivos y sitios web">{b.aiEnabled ? <Badge tone="ok">activa</Badge> : <Badge>apagada</Badge>} Conocimiento</Button><Button size="sm" onClick={() => navigate(`/bots/${b.id}/agent`)} title="Motor nativo: bienvenida, catálogo, pedidos, horario, asesor y consola">Agente IA</Button></span></td>
                   <td className="mono small">{b.apiKeyPrefix}…</td>
                   <td className="small">{fmtDateTime(b.lastDispatchAt)}</td>
                   <td><Switch on={b.active} onChange={(v) => toggle(b, v)} /></td>
@@ -150,17 +150,23 @@ function AdminBots() {
 
 function BotModal({ numbers, onClose, onDone }) {
   const toast = useToast();
-  const [form, setForm] = useState({ name: '', endpointUrl: '', channel: 'whatsapp', metaIntegrationId: '' });
+  const [form, setForm] = useState({ name: '', endpointUrl: '', channel: 'whatsapp', metaIntegrationId: '', engine: 'external' });
   const [busy, setBusy] = useState(false);
   async function submit(e) {
     e.preventDefault(); setBusy(true);
-    try { onDone(await post('/api/bots', { ...form, metaIntegrationId: form.metaIntegrationId || null })); } catch (err) { toast(err.message, { error: true }); } finally { setBusy(false); }
+    try { onDone(await post('/api/bots', { ...form, endpointUrl: form.engine === 'native' ? undefined : form.endpointUrl, metaIntegrationId: form.metaIntegrationId || null })); } catch (err) { toast(err.message, { error: true }); } finally { setBusy(false); }
   }
   return (
     <Modal title="Registrar chatbot" onClose={onClose}>
       <form className="col" style={{ gap: 12 }} onSubmit={submit}>
         <Field label="Nombre"><input className="input" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required minLength={2} /></Field>
-        <Field label="URL del endpoint" hint="Debe ser https y responder 200 rápido"><input className="input mono" type="url" value={form.endpointUrl} onChange={(e) => setForm((f) => ({ ...f, endpointUrl: e.target.value }))} required /></Field>
+        <Field label="Motor" hint="Nativo: el CRM atiende el número con reglas + IA (sin servidor propio). Externo: tu bot recibe los eventos por el Bot Gateway.">
+          <select className="input" value={form.engine} onChange={(e) => setForm((f) => ({ ...f, engine: e.target.value }))}>
+            <option value="native">Nativo (CRM + IA)</option>
+            <option value="external">Externo (Bot Gateway)</option>
+          </select>
+        </Field>
+        {form.engine === 'external' ? <Field label="URL del endpoint" hint="Debe ser https y responder 200 rápido"><input className="input mono" type="url" value={form.endpointUrl} onChange={(e) => setForm((f) => ({ ...f, endpointUrl: e.target.value }))} required /></Field> : null}
         <Field label="Número que atiende" hint="El bot solo recibirá los mensajes de ese número.">
           <select className="input" value={form.metaIntegrationId} onChange={(e) => setForm((f) => ({ ...f, metaIntegrationId: e.target.value }))}>
             <option value="">Todos los números</option>

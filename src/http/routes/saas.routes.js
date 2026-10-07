@@ -18,6 +18,7 @@ import {
   registerFromCheckout,
 } from '../../billing/subscriptions.js';
 import { acceptanceTokens, verifyEventSignature, normalizeTransaction, wompiConfigured } from '../../billing/wompi.js';
+import { applyOrderTransaction } from '../../agent/orders.js';
 
 /**
  * API pública del SaaS (la usa el sitio valleytech-site). Sin autenticación:
@@ -157,7 +158,9 @@ router.post(
     }
     if (event.event === 'transaction.updated' && event.data?.transaction) {
       const txn = normalizeTransaction(event.data.transaction);
-      const result = await applyTransaction(txn);
+      let result = await applyTransaction(txn);
+      // Si no es una suscripción, puede ser un pedido del motor nativo (referencia ORD-…).
+      if (result.ignored === 'referencia desconocida') result = await applyOrderTransaction(txn);
       logger.info({ reference: txn.reference, status: txn.status, applied: result.status ?? result.ignored }, 'Evento de Wompi procesado');
       return res.json({ ok: true });
     }

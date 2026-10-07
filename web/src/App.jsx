@@ -13,6 +13,7 @@ import Analytics from './pages/Analytics.jsx';
 import Users from './pages/Users.jsx';
 import Bots from './pages/Bots.jsx';
 import BotAI from './pages/BotAI.jsx';
+import BotAgent from './pages/BotAgent.jsx';
 import Numbers from './pages/Numbers.jsx';
 import Settings from './pages/Settings.jsx';
 import Welcome from './pages/Welcome.jsx';
@@ -42,6 +43,7 @@ const ROUTES = [
   // Chatbots: el SuperAdmin administra todos; un Dueño ve solo el suyo (info + IA y conocimiento).
   { pattern: '/bots', page: Bots, title: 'Chatbots conectados', role: 'owner' },
   { pattern: '/bots/:botId/ai', page: BotAI, title: 'IA y conocimiento', role: 'owner' },
+  { pattern: '/bots/:botId/agent', page: BotAgent, title: 'Agente IA', role: 'owner' },
   { pattern: '/settings', page: Settings, title: 'Ajustes', role: 'superadmin' },
   // SaaS: onboarding y suscripción del cliente (Dueño) · suscripciones para el SuperAdmin.
   { pattern: '/bienvenida', page: Welcome, title: 'Bienvenida', role: 'owner' },

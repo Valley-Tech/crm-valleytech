@@ -70,6 +70,7 @@ export async function generate({
   systemInstruction,
   contents,
   tools,
+  toolConfig,
   generationConfig = {},
   key,
   timeout = 60000,
@@ -89,6 +90,7 @@ export async function generate({
         contents,
         ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
         ...(tools?.length ? { tools } : {}),
+        ...(toolConfig ? { toolConfig } : {}),
         generationConfig: withThinking ? { ...config, thinkingConfig: thinking } : config,
       };
       try {
@@ -109,7 +111,8 @@ export async function generate({
         if (finishReason && !['STOP', 'MAX_TOKENS'].includes(finishReason)) {
           logger.warn({ model: name, finishReason, usage: data.usageMetadata }, 'Gemini terminó la respuesta por un motivo inesperado');
         }
-        return { text, model: name, finishReason, sources, usage: data.usageMetadata ?? null, raw: data };
+        const functionCalls = extractFunctionCalls(candidate);
+        return { text, model: name, finishReason, sources, usage: data.usageMetadata ?? null, functionCalls, parts: candidate?.content?.parts ?? [], raw: data };
       } catch (err) {
         lastError = err;
         // 404 = ese modelo no existe (todavía / ya no) para esta cuenta: probar el siguiente.
@@ -154,6 +157,13 @@ export function extractText(candidate) {
     .map((p) => p.text)
     .join('')
     .trim();
+}
+
+/** Llamadas a herramientas (function calling) que pidió el modelo. */
+export function extractFunctionCalls(candidate) {
+  return (candidate?.content?.parts ?? [])
+    .filter((p) => p.functionCall?.name)
+    .map((p) => ({ name: p.functionCall.name, args: p.functionCall.args ?? {} }));
 }
 
 /** Describe una imagen (OCR + descripción) para poder indexarla como texto. */

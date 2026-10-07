@@ -60,6 +60,12 @@ const schema = z.object({
   MAIL_FROM_NAME: z.string().default('ValleyTech'),
   NOTIFY_EMAIL: z.string().optional().default(''),
 
+  // --- Motor nativo (v3.2): Google Sheets para registrar pedidos ---------------
+  // Cuenta de servicio de Google (las mismas variables que usan los bots) o el JSON completo.
+  GOOGLE_CLIENT_EMAIL: z.string().optional().default(''),
+  GOOGLE_PRIVATE_KEY: z.string().optional().default(''),
+  GOOGLE_SERVICE_ACCOUNT_JSON: z.string().optional().default(''),
+
   // Almacenamiento de archivos (multimedia de los chats, archivos de conocimiento).
   // "local" solo sirve con UN servicio: en Railway web y worker son servicios
   // distintos con discos distintos, así que en producción usa S3.
