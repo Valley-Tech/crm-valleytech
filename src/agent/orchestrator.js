@@ -6,7 +6,7 @@ import { publishEvent } from '../realtime/events.js';
 import { notifyTeam } from '../billing/emails.js';
 import { markAsRead } from '../whatsapp/messages.js';
 import { metaCredentials } from '../whatsapp/credentials.js';
-import { resolveProvider, runAgentLoop, logProvider } from './llm.js';
+import { resolveProvider, runAgentLoop, logProvider, otherProvider } from './llm.js';
 import { toWhatsAppText, conversationHistory, loadProducts, aiReadiness } from '../ai/knowledge.js';
 import { normalize } from '../ai/products.js';
 import { resolveConfig, capabilities } from './config.js';
@@ -321,9 +321,9 @@ async function withAi(ctx) {
   const system = systemPrompt(ctx);
   const deadline = Date.now() + (cfg.ai.timeoutMs ?? 15000);
 
-  const { texts, calls, usage: u, model } = await runAgentLoop({
-    provider: llm.provider,
-    model: llm.model,
+  const loopWith = (provider, model) => runAgentLoop({
+    provider,
+    model,
     system,
     history,
     userText: ctx.text.slice(0, 4000),
@@ -333,7 +333,23 @@ async function withAi(ctx) {
     maxRounds: cfg.ai.maxToolRounds,
     onCall: (name, args) => execute(ctx, name, args),
   });
-  const usage = { ...u, model: `${llm.provider}:${model}${llm.fallback ? ` (${llm.fallback})` : ''}` };
+  let result;
+  let usedProvider = llm.provider;
+  let note = llm.fallback ? ` (${llm.fallback})` : '';
+  try {
+    result = await loopWith(llm.provider, llm.model);
+  } catch (err) {
+    // Cuota agotada / saturación / saldo del proveedor: si el otro tiene clave, responde él.
+    const other = otherProvider(llm.provider);
+    if (!other || !(err?.name === 'GeminiError' || err?.name === 'ClaudeError') || deadline - Date.now() < 4000) throw err;
+    logger.warn({ botId: bot.id, from: llm.provider, to: other.provider, err: err.message }, 'Agente: el proveedor de IA falló; se responde con el otro');
+    ctx.replies = []; ctx.toolLog.push({ name: `${llm.provider}:error`, args: {}, ok: false, error: err.message, ms: 0 });
+    result = await loopWith(other.provider, other.model);
+    usedProvider = other.provider;
+    note = ` (${llm.provider} falló → ${other.provider})`;
+  }
+  const { texts, calls, usage: u, model } = result;
+  const usage = { ...u, model: `${usedProvider}:${model}${note}` };
 
   ctx.ai = usage;
   // El modelo puede hablar en varias rondas (antes y después de usar herramientas): se juntan sin repetir.

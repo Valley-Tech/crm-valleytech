@@ -41,6 +41,13 @@ export function resolveProvider(bot, { modelOverride } = {}) {
   return { provider, model, configured, wanted, fallback, label: provider === 'claude' ? 'Claude' : 'Gemini' };
 }
 
+/** El otro proveedor, si tiene clave (para responder cuando el elegido falla). */
+export function otherProvider(provider) {
+  const other = provider === 'claude' ? 'gemini' : 'claude';
+  if (!hasKey(other)) return null;
+  return { provider: other, model: other === 'claude' ? env.CLAUDE_MODEL : env.GEMINI_MODEL };
+}
+
 // ---------------------------------------------------------------------------
 //  Conversión de herramientas: formato Gemini (el que declara tools.js) → Claude
 // ---------------------------------------------------------------------------

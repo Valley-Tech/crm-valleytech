@@ -95,6 +95,8 @@ const schema = z.object({
   // Claude (Anthropic) como proveedor alternativo de IA por chatbot.
   ANTHROPIC_API_KEY: z.string().optional().default(''),
   CLAUDE_MODEL: z.string().optional().default('claude-haiku-4-5-20251001'),
+  // Solo si la clave de Anthropic es de organización/usuario (sk-ant-usr-…): id del workspace (wrkspc_…) que exige la API.
+  ANTHROPIC_WORKSPACE_ID: z.string().optional().default(''),
   // Proveedor por defecto para lo que no es de un chatbot concreto (demos, analítica). Vacío = Gemini si hay clave, si no Claude.
   AI_DEFAULT_PROVIDER: z.enum(['gemini', 'claude']).optional(),
 

@@ -126,11 +126,25 @@ export async function generate({
           withThinking = false;
           continue;
         }
+        // Cuota por minuto (429), modelo saturado (503) o caída pasajera (5xx / timeout): se espera y se reintenta.
+        if (isTransient(err) && attempts < 3) {
+          const waitMs = attempts * 1500;
+          logger.warn({ model: name, status: err.status, attempt: attempts, waitMs, err: err.message }, 'Gemini no respondió; se reintenta');
+          await new Promise((r) => setTimeout(r, waitMs));
+          continue;
+        }
         throw err;
       }
     }
   }
   throw lastError ?? new GeminiError('Ningún modelo de Gemini disponible');
+}
+
+/** Errores pasajeros del proveedor: cuota por minuto, saturación, caída o tiempo de espera agotado. */
+export function isTransient(err) {
+  if (!err) return false;
+  if ([429, 500, 502, 503, 504].includes(err.status)) return true;
+  return /timeout|ECONNABORTED|ECONNRESET|socket hang up|overloaded|RESOURCE_EXHAUSTED|UNAVAILABLE/i.test(String(err.message ?? ''));
 }
 
 /** Tope por defecto y máximo de tokens de salida (incluye el razonamiento del modelo). */

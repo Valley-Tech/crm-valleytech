@@ -53,6 +53,8 @@ async function call(body, { key, timeout = 90000 } = {}) {
         'x-api-key': apiKey(key),
         'anthropic-version': VERSION,
         'content-type': 'application/json',
+        // Una clave de organización/usuario (sk-ant-usr-…) exige indicar el workspace; una clave de workspace (sk-ant-api03-…) no.
+        ...(env.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': env.ANTHROPIC_WORKSPACE_ID } : {}),
       },
       maxBodyLength: Infinity,
     });
@@ -60,7 +62,10 @@ async function call(body, { key, timeout = 90000 } = {}) {
   } catch (err) {
     const data = err.response?.data;
     const e = data?.error;
-    throw new ClaudeError(e?.message ? `Claude ${err.response.status}: ${e.message}` : err.message, {
+    let message = e?.message ? `Claude ${err.response.status}: ${e.message}` : err.message;
+    if (/not scoped to a workspace/i.test(message)) message += ' — Solución: crea en console.anthropic.com una clave de ESPACIO DE TRABAJO (alcance "Default", empieza por sk-ant-api03-) y úsala en ANTHROPIC_API_KEY, o define ANTHROPIC_WORKSPACE_ID con el id del workspace (wrkspc_…).';
+    if (/credit balance|insufficient|billing/i.test(message)) message += ' — La cuenta de Anthropic no tiene saldo: agrega fondos en console.anthropic.com → Facturación.';
+    throw new ClaudeError(message, {
       status: err.response?.status,
       type: e?.type,
       data,
@@ -80,6 +85,7 @@ export async function generate({ model, models, system, messages, tools, toolCho
   const candidates = [...new Set([model, env.CLAUDE_MODEL, ...(models ?? CLAUDE_FALLBACKS)].filter(Boolean))];
   let lastError;
   for (const candidate of candidates) {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       const raw = await call({
         model: candidate,
@@ -98,12 +104,27 @@ export async function generate({ model, models, system, messages, tools, toolCho
       lastError = err;
       if (isModelNotFound(err) && candidates.length > 1) {
         logger.warn({ model: candidate, err: err.message }, 'Modelo de Claude no disponible; se prueba el siguiente');
+        break; // siguiente candidato
+      }
+      // 429 (límite por minuto), 529 (saturado), 5xx o timeout: se espera y se reintenta.
+      if (isTransient(err) && attempt < 3) {
+        const waitMs = attempt * 1500;
+        logger.warn({ model: candidate, status: err.status, attempt, waitMs, err: err.message }, 'Claude no respondió; se reintenta');
+        await new Promise((r) => setTimeout(r, waitMs));
         continue;
       }
       throw err;
     }
+    }
   }
   throw lastError;
+}
+
+/** Errores pasajeros: cuota, saturación, caída o tiempo de espera. */
+export function isTransient(err) {
+  if (!err) return false;
+  if ([429, 500, 502, 503, 504, 529].includes(err.status)) return true;
+  return /timeout|ECONNABORTED|ECONNRESET|socket hang up|overloaded/i.test(String(err.message ?? ''));
 }
 
 /** Bloque de documento PDF (base64) para un mensaje de usuario. */

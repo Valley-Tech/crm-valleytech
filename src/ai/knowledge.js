@@ -366,7 +366,18 @@ export const READINESS_MESSAGES = {
  */
 export async function answer({ bot, text, history = [] }) {
   const provider = AI_PROVIDERS.includes(bot.aiProvider) ? bot.aiProvider : 'gemini';
-  return provider === 'claude' ? answerWithClaude({ bot, text, history }) : answerWithGemini({ bot, text, history });
+  const run = (p) => (p === 'claude' ? answerWithClaude({ bot, text, history }) : answerWithGemini({ bot, text, history }));
+  try {
+    return await run(provider);
+  } catch (err) {
+    // El proveedor elegido falló (cuota agotada, saturado, sin saldo…): si el otro tiene clave, responde él.
+    const other = provider === 'claude' ? 'gemini' : 'claude';
+    const otherConfigured = other === 'claude' ? Boolean(env.ANTHROPIC_API_KEY) : Boolean(env.GEMINI_API_KEY);
+    if (!otherConfigured || !(err?.name === 'GeminiError' || err?.name === 'ClaudeError')) throw err;
+    logger.warn({ botId: bot.id, provider, other, err: err.message }, 'Proveedor de IA falló; se responde con el otro');
+    const r = await run(other);
+    return { ...r, fallbackFrom: provider, fallbackReason: err.message };
+  }
 }
 
 async function answerWithGemini({ bot, text, history = [] }) {
