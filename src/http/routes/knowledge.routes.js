@@ -154,6 +154,16 @@ router.patch(
     if (data.aiProvider && data.aiProvider !== bot.aiProvider && data.aiModel === undefined) data.aiModel = null;
 
     const updated = await prisma.botIntegration.update({ where: { id: bot.id }, data });
+    // Al pasar a Gemini, las fuentes indexadas con Claude (solo texto en el CRM) se suben a File Search.
+    // Con cualquier cambio de proveedor, las fuentes que quedaron en error se reintentan
+    // (p. ej. "Subida a Gemini fallida" ya no aplica si el bot pasó a Claude).
+    if (data.aiProvider && data.aiProvider !== bot.aiProvider) {
+      const where = data.aiProvider === 'gemini' && env.GEMINI_API_KEY
+        ? { botId: bot.id, OR: [{ status: 'error' }, { status: 'ready', documentName: null, kind: { not: 'faq' } }] }
+        : { botId: bot.id, status: 'error' };
+      const pending = await prisma.knowledgeSource.findMany({ where, select: { id: true } });
+      for (const s of pending) await enqueue(s.id);
+    }
     await recordAudit({ tenantId: req.auth.tenantId, actorUserId: req.auth.userId, action: 'bot.ai.update', entity: 'bot', entityId: bot.id, metadata: Object.keys(data) });
     res.json(await serializeAi(updated));
   })

@@ -45,24 +45,57 @@ export const AI_PROVIDERS = ['gemini', 'claude'];
 //  Almacén por bot
 // ---------------------------------------------------------------------------
 
-export async function ensureStore(bot) {
-  // Sin clave de Gemini no hay File Search: se indexa solo el texto local (sirve para Claude).
+export async function ensureStore(bot, { recreate = false } = {}) {
+  // El almacén de File Search solo lo usa Gemini. Con Claude el conocimiento va en el
+  // contexto (extractedText), así que no se sube nada a Google aunque exista GEMINI_API_KEY.
   if (!env.GEMINI_API_KEY) return null;
-  if (bot.fileSearchStore) return bot.fileSearchStore;
+  if (bot.aiProvider === 'claude') return null;
+  if (bot.fileSearchStore && !recreate) return bot.fileSearchStore;
   const store = await createStore(`crm-${bot.tenantId.slice(0, 8)}-${bot.name}`.slice(0, 120));
   await prisma.botIntegration.update({ where: { id: bot.id }, data: { fileSearchStore: store.name } });
-  logger.info({ botId: bot.id, store: store.name }, 'Almacén de conocimiento creado en Gemini');
+  bot.fileSearchStore = store.name;
+  logger.info({ botId: bot.id, store: store.name, recreate }, 'Almacén de conocimiento creado en Gemini');
   return store.name;
 }
+
+/**
+ * El almacén guardado ya no es accesible: se creó con otra GEMINI_API_KEY (otro proyecto
+ * de Google) o se borró. Google responde 403/404 "You do not have permission
+ * to access the file search store … or it may not exist".
+ */
+export const isStoreGone = (err) => [403, 404].includes(err?.status) || /permission to access the file search store|may not exist|fileSearchStores\/[^ ]+ (?:not found|was not found)/i.test(String(err?.message ?? ''));
 
 // ---------------------------------------------------------------------------
 //  Indexación
 // ---------------------------------------------------------------------------
 
-/** Sube al almacén de Gemini si existe; si no (sin GEMINI_API_KEY), no hace nada. */
-async function maybeUpload(store, payload) {
-  if (!store) return { documentName: null };
-  return uploadToStore(store, payload);
+/**
+ * Sube al almacén de Gemini si el bot lo usa; si no (Claude o sin GEMINI_API_KEY), no hace nada.
+ * `store` es un objeto { name, bot, warnings } para poder recrear el almacén si quedó inaccesible.
+ * Si la subida falla y el contenido igual sirve en el CRM (texto, FAQ, catálogo de productos),
+ * no se pierde la fuente: queda lista con una advertencia.
+ */
+async function maybeUpload(store, payload, { optional = true } = {}) {
+  if (!store?.name) return { documentName: null };
+  try {
+    return await uploadToStore(store.name, payload);
+  } catch (err) {
+    if (isStoreGone(err) && !store.recreated) {
+      logger.warn({ botId: store.bot.id, store: store.name, err: err.message }, 'Almacén de Gemini inaccesible (otra API key o borrado): se crea uno nuevo');
+      store.name = await ensureStore(store.bot, { recreate: true });
+      store.recreated = true;
+      store.warnings.push('Se creó un almacén nuevo en Gemini porque el anterior no era accesible con la clave actual. Reindexa las demás fuentes (botón ⟳) si las usas con Gemini.');
+      if (store.name) return uploadToStore(store.name, payload).catch((e) => fail(e));
+      return { documentName: null };
+    }
+    return fail(err);
+  }
+  function fail(e) {
+    if (!optional) throw e;
+    logger.warn({ botId: store.bot.id, err: e.message }, 'No se pudo subir a Gemini File Search; la fuente queda lista solo en el CRM');
+    store.warnings.push(`Lista en el CRM, pero no se pudo subir a Gemini File Search: ${e.message}`);
+    return { documentName: null };
+  }
 }
 
 function docName(source, suffix = '') {
@@ -86,7 +119,8 @@ async function indexFile(source, store) {
   if (IMAGE_MIME.has(mimeType)) {
     // Las imágenes no se indexan tal cual: Gemini las "lee" y se guarda el texto.
     // Sin Gemini, Claude las recibe tal cual (bloque de imagen).
-    if (!env.GEMINI_API_KEY) return { documentName: null, extractedText: null };
+    // Con Claude no hace falta: Claude ve la imagen original directamente.
+    if (!env.GEMINI_API_KEY || source.bot?.aiProvider === 'claude') return { documentName: null, extractedText: null };
     const markdown = await describeImage({ buffer, mimeType, name: source.name });
     const { documentName } = await maybeUpload(store, {
       buffer: Buffer.from(markdown, 'utf8'),
@@ -105,7 +139,7 @@ async function indexFile(source, store) {
     mimeType,
     displayName: docName(source),
     metadata: { kind: 'file', name: source.name },
-  });
+  }, { optional: TEXT_MIME.has(mimeType) || source.bot?.aiProvider === 'claude' });
   // Archivos de texto: se guarda el contenido para el proveedor sin File Search (Claude).
   const extractedText = TEXT_MIME.has(mimeType)
     ? (mimeType === 'text/html' ? htmlToText(buffer.toString('utf8')) : buffer.toString('utf8')).slice(0, MAX_EXTRACTED_CHARS)
@@ -226,7 +260,7 @@ export async function indexSource(sourceId) {
 
   await prisma.knowledgeSource.update({ where: { id: source.id }, data: { status: 'processing', error: null } });
   try {
-    const store = await ensureStore(source.bot);
+    const store = { name: await ensureStore(source.bot), bot: source.bot, warnings: [] };
     await removeIndexedDocuments(source);
 
     let result;
@@ -244,7 +278,8 @@ export async function indexSource(sourceId) {
       where: { id: source.id },
       data: {
         status: 'ready',
-        error: null,
+        // Advertencia (no bloquea): p. ej. lista en el CRM pero no subida a Gemini.
+        error: store.warnings.length ? store.warnings.join(' · ').slice(0, 500) : null,
         documentName: result.documentName ?? null,
         documents: result.documents ?? undefined,
         extractedText: result.extractedText ?? null,
@@ -388,12 +423,14 @@ async function answerWithGemini({ bot, text, history = [] }) {
     prisma.knowledgeSource.count({ where: { botId: bot.id, status: 'ready', kind: { in: ['file', 'url', 'site', 'text', 'products'] } } }),
   ]);
 
-  const tools = readyDocs > 0 && bot.fileSearchStore ? fileSearchTool(bot.fileSearchStore) : [];
+  let tools = readyDocs > 0 && bot.fileSearchStore ? fileSearchTool(bot.fileSearchStore) : [];
   const contents = [...history, { role: 'user', parts: [{ text: String(text).slice(0, 4000) }] }];
+  // El modelo guardado puede ser de Claude (el bot cambió de proveedor): se usa el de Gemini del servidor.
+  const model = bot.aiModel && String(bot.aiModel).startsWith('gemini-') ? bot.aiModel : env.GEMINI_MODEL;
 
   const started = Date.now();
-  const result = await generate({
-    model: bot.aiModel || env.GEMINI_MODEL,
+  const run = () => generate({
+    model,
     systemInstruction: buildSystemInstruction(bot, faqs),
     contents,
     tools,
@@ -401,6 +438,16 @@ async function answerWithGemini({ bot, text, history = [] }) {
     // consume ese tope y la respuesta salía cortada a mitad de frase.
     generationConfig: { temperature: bot.aiTemperature ?? 0.4 },
   });
+  let result;
+  try {
+    result = await run();
+  } catch (err) {
+    // Almacén de otra API key / borrado: se responde sin File Search en vez de fallar.
+    if (!tools.length || !isStoreGone(err)) throw err;
+    logger.warn({ botId: bot.id, store: bot.fileSearchStore, err: err.message }, 'Almacén de Gemini inaccesible: se responde sin File Search (reindexa el conocimiento)');
+    tools = [];
+    result = await run();
+  }
 
   const clean = toWhatsAppText(result.text, bot.aiMaxChars ?? 600) || 'Disculpa, no pude generar una respuesta en este momento. ¿Me lo repites de otra forma?';
   return {
