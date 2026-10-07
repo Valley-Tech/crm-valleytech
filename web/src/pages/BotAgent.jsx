@@ -106,7 +106,7 @@ export default function BotAgent({ params }) {
       <div className="card pad">
         <div className="row wrap" style={{ gap: 8 }}>
           <Badge tone={status.geminiConfigured ? 'ok' : 'crit'}>{status.geminiConfigured ? 'Gemini listo' : 'Falta GEMINI_API_KEY'}</Badge>
-          <Badge tone={status.products ? 'ok' : 'warn'}>{status.products ? `${status.products} productos en el catálogo` : 'Sin catálogo de productos'}</Badge>
+          <Badge tone={status.products ? 'ok' : 'warn'}>{status.products ? `${status.products} productos en el CRM` : 'Sin productos en el CRM (sincroniza desde Meta)'}</Badge>
           <Badge tone={status.knowledge?.ready ? 'ok' : ''}>{status.knowledge?.ready ? 'Conocimiento listo' : 'Sin conocimiento indexado'}</Badge>
           <Badge tone={caps.catalog ? 'ok' : 'warn'}>{caps.catalog ? 'Catálogo de WhatsApp' : 'Catálogo sin configurar'}</Badge>
           <Badge tone={caps.flow ? 'ok' : ''}>{caps.flow ? `Flow de pedido${flow.hasKey ? ' + endpoint' : ''}` : 'Sin Flow (checkout conversacional)'}</Badge>
@@ -165,6 +165,7 @@ export default function BotAgent({ params }) {
             </Field>
           </div>
           <Switch on={cfg.catalog.useCatalogMessage} onChange={(v) => set('catalog', 'useCatalogMessage', v)} label="Dentro de las 24 h usar el mensaje de catálogo nativo (catalog_message) en vez de la plantilla" />
+          <CatalogSync botId={botId} status={status} catalogId={cfg.catalog.catalogId} onDone={load} />
 
           <h3 style={{ margin: '8px 0 0' }}>Cierre del pedido</h3>
           <Field label="Cómo se toman los datos de envío y pago">
@@ -290,6 +291,37 @@ export default function BotAgent({ params }) {
 }
 
 /* ========================================================================== */
+/** Trae los productos del catálogo de Meta al CRM (lo que la IA busca y envía como tarjetas). */
+function CatalogSync({ botId, status, catalogId, onDone }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const m = status.metaCatalog;
+  async function run() {
+    setBusy(true); setResult(null);
+    try {
+      const r = await post(`/api/bots/${botId}/agent/catalog/sync`, { catalogId });
+      setResult(r);
+      toast(`${r.available} productos disponibles (${r.total} en el catálogo)`);
+      onDone?.();
+    } catch (err) { toast(err.message, { error: true }); setResult({ error: err.message }); } finally { setBusy(false); }
+  }
+  return (
+    <div className="callout small col" style={{ gap: 8 }}>
+      <div>
+        <strong>Productos en el CRM: {status.products}</strong>. El catálogo de WhatsApp vive en Meta; para que la IA pueda buscar productos y enviar tarjetas individuales necesita una copia aquí (id = product_retailer_id, nombre, precio, categoría). Se refresca sola cada 6 horas; también puedes cargarla a mano en Conocimiento → Catálogo de productos.
+        {m ? <div className="tiny faint" style={{ marginTop: 4 }}>Última sincronización: {m.syncedAt ? fmtDateTime(m.syncedAt) : '—'} · {m.products} productos{m.total != null ? ` de ${m.total}` : ''} · indexación: {m.status}{m.error ? ` · ${m.error}` : ''}</div> : null}
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        <Button size="sm" variant="primary" loading={busy} onClick={run} disabled={!catalogId} id="catalog-sync">Sincronizar desde Meta ahora</Button>
+        {!catalogId ? <span className="tiny faint">Escribe el Catalog ID primero.</span> : null}
+      </div>
+      {result?.sample?.length ? <div className="tiny faint">Ejemplo: {result.sample.map((p) => `${p.name} (${p.id}${p.price != null ? `, $${Number(p.price).toLocaleString('es-CO')}` : ''})`).join(' · ')}</div> : null}
+      {result?.error ? <div className="tiny" style={{ color: 'var(--crit)' }}>{result.error}</div> : null}
+    </div>
+  );
+}
+
 function FlowKey({ botId, flow, onChange }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);

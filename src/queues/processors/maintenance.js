@@ -2,6 +2,7 @@ import logger from '../../lib/logger.js';
 import { resumeIdleBots } from '../../services/conversations.js';
 import { runBillingCycle } from '../../billing/subscriptions.js';
 import { runInsightsBatch } from '../../analytics/insights.js';
+import { syncAllCatalogs } from '../../agent/catalogSync.js';
 
 /**
  * Tareas periódicas del worker (cada minuto).
@@ -10,6 +11,11 @@ import { runInsightsBatch } from '../../analytics/insights.js';
  *  · billing-cycle (cada hora): fin de pruebas, renovaciones, reintentos y suspensiones (Wompi).
  */
 export default async function processMaintenance(job) {
+  if (job.name === 'catalog-sync') {
+    const r = await syncAllCatalogs();
+    if (r.synced || r.failed) logger.info(r, 'Catálogos de Meta sincronizados');
+    return r;
+  }
   if (job.name === 'analytics-insights') {
     const r = await runInsightsBatch({ limit: 40 });
     if (r.done || r.failed) logger.info(r, 'Lecturas de IA sobre conversaciones');

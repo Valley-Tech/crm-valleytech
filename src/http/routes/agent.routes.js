@@ -15,6 +15,7 @@ import { resolveConfig, applyPatch, capabilities, ENGINES } from '../../agent/co
 import { validatePrivateKey, normalizePem } from '../../agent/flowCrypto.js';
 import { handleAgentInbound } from '../../agent/orchestrator.js';
 import { describe } from '../../agent/messages.js';
+import { syncMetaCatalog, hintFor, sourceUrlFor } from '../../agent/catalogSync.js';
 
 /**
  * Motor nativo / Agente IA de cada chatbot (v3.2).
@@ -42,10 +43,11 @@ async function loadBot(req) {
 
 async function serialize(bot) {
   const cfg = resolveConfig(bot);
-  const [readiness, products, templates] = await Promise.all([
+  const [readiness, products, templates, metaSource] = await Promise.all([
     aiReadiness(bot).catch(() => ({ ready: false, reason: 'ai_not_configured' })),
     loadProducts(bot.id).catch(() => []),
     bot.metaIntegration?.wabaId ? prisma.template.findMany({ where: { tenantId: bot.tenantId, wabaId: bot.metaIntegration.wabaId, status: 'approved' }, select: { name: true, language: true, category: true } }) : [],
+    cfg.catalog.catalogId ? prisma.knowledgeSource.findFirst({ where: { botId: bot.id, kind: 'products', sourceUrl: sourceUrlFor(cfg.catalog.catalogId) }, select: { id: true, status: true, pages: true, documents: true, error: true } }) : null,
   ]);
   return {
     bot: { id: bot.id, name: bot.name, engine: bot.engine ?? 'external', active: bot.active, aiEnabled: bot.aiEnabled, integration: bot.metaIntegration },
@@ -60,6 +62,7 @@ async function serialize(bot) {
       wompi: wompiConfigured(),
       sheets: sheetsConfigured(),
       templates,
+      metaCatalog: metaSource ? { sourceId: metaSource.id, status: metaSource.status, products: metaSource.pages, syncedAt: metaSource.documents?.syncedAt ?? null, total: metaSource.documents?.total ?? null, error: metaSource.error } : null,
     },
   };
 }
@@ -143,6 +146,26 @@ router.post(
     testSessions.set(key, session);
 
     res.json({ replies: r.replies.map((m) => ({ type: m.type, text: describe(m), raw: m })), trace: r.trace, state: session.state, handoff: r.handoff });
+  })
+);
+
+/** Trae los productos del catálogo de Meta al "Catálogo de productos" del bot. */
+router.post(
+  '/bots/:id/agent/catalog/sync',
+  asyncHandler(async (req, res) => {
+    const bot = await loadBot(req);
+    const cfg = resolveConfig(bot);
+    const catalogId = String(req.body?.catalogId ?? cfg.catalog.catalogId ?? '').trim();
+    if (!catalogId) throw badRequest('Indica el Catalog ID y guarda antes de sincronizar.');
+    if (!bot.metaIntegrationId) throw badRequest('El chatbot necesita un número asignado: con su token se lee el catálogo.');
+    const integration = await prisma.metaIntegration.findUnique({ where: { id: bot.metaIntegrationId } });
+    if (!integration?.active) throw badRequest('El número del chatbot está inactivo.');
+    try {
+      const r = await syncMetaCatalog({ bot, integration, catalogId });
+      res.json({ ok: true, ...r });
+    } catch (err) {
+      throw badRequest(`${err.message}${hintFor(err) ? ` — ${hintFor(err)}` : ''}`);
+    }
   })
 );
 

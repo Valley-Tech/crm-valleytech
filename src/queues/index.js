@@ -49,6 +49,7 @@ export async function scheduleMaintenance() {
   await maintenanceQueue.add('resume-idle-bots', {}, { repeat: { every: 60 * 1000 }, jobId: 'resume-idle-bots' });
   await maintenanceQueue.add('billing-cycle', {}, { repeat: { every: 60 * 60 * 1000 }, jobId: 'billing-cycle' });
   await maintenanceQueue.add('analytics-insights', {}, { repeat: { every: 60 * 60 * 1000 }, jobId: 'analytics-insights' });
+  await maintenanceQueue.add('catalog-sync', {}, { repeat: { every: 6 * 60 * 60 * 1000 }, jobId: 'catalog-sync' });
 }
 
 export const allQueues = [inboundQueue, outboundQueue, mediaQueue, botDispatchQueue, campaignQueue, knowledgeQueue, maintenanceQueue];

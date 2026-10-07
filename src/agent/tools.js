@@ -69,7 +69,6 @@ export function declarations(ctx) {
   list.push({
     name: 'estado_pedido',
     description: 'Consulta el último pedido del cliente (código, productos, total, estado de pago y enlace de pago si está pendiente).',
-    parameters: { type: 'OBJECT', properties: {} },
   });
   if (t.knowledge && ctx.knowledgeReady) {
     list.push({
@@ -78,8 +77,8 @@ export function declarations(ctx) {
       parameters: { type: 'OBJECT', properties: { pregunta: S('La pregunta, completa y clara.') }, required: ['pregunta'] },
     });
   }
-  if (t.location && caps.location) list.push({ name: 'enviar_ubicacion', description: 'Envía la ubicación del local en el mapa.', parameters: { type: 'OBJECT', properties: {} } });
-  if (t.contact && caps.contact) list.push({ name: 'enviar_contacto', description: 'Envía la tarjeta de contacto del negocio (teléfono del asesor).', parameters: { type: 'OBJECT', properties: {} } });
+  if (t.location && caps.location) list.push({ name: 'enviar_ubicacion', description: 'Envía la ubicación del local en el mapa.' });
+  if (t.contact && caps.contact) list.push({ name: 'enviar_contacto', description: 'Envía la tarjeta de contacto del negocio (teléfono del asesor).' });
   if (t.handoff) {
     list.push({
       name: 'pasar_a_asesor',
@@ -87,8 +86,10 @@ export function declarations(ctx) {
       parameters: { type: 'OBJECT', properties: { motivo: S('Motivo corto para el equipo.') }, required: ['motivo'] },
     });
   }
-  list.push({ name: 'mostrar_menu', description: 'Envía el menú principal con botones (catálogo, preguntar, asesor).', parameters: { type: 'OBJECT', properties: {} } });
-  return [{ functionDeclarations: list }];
+  list.push({ name: 'mostrar_menu', description: 'Envía el menú principal con botones (catálogo, preguntar, asesor).' });
+  // Gemini rechaza un esquema OBJECT sin propiedades ("properties: should be non-empty"):
+  // las herramientas sin argumentos van sin `parameters`.
+  return [{ functionDeclarations: list.map((d) => (d.parameters && !Object.keys(d.parameters.properties ?? {}).length ? { name: d.name, description: d.description } : d)) }];
 }
 
 // ---------------------------------------------------------------------------
