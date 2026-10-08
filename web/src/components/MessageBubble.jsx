@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { mediaUrl } from '../api.js';
-import { fmtTime, STATUS_LABEL } from './ui.jsx';
+import { fmtTime, fmtFull, STATUS_LABEL } from './ui.jsx';
 import { I } from './Icons.jsx';
 
 /**
@@ -285,7 +285,7 @@ export function MessageBubble({ message }) {
       <Body message={message} />
       <div className="meta">
         {sourceLabel ? <span>{sourceLabel}</span> : null}
-        <span>{fmtTime(message.createdAt)}</span>
+        <span title={fmtFull(message.createdAt)}>{fmtTime(message.createdAt)}</span>
         {message.direction === 'outbound' && !isSystem ? <span className="status">{STATUS_LABEL[message.status] ?? message.status}</span> : null}
       </div>
       {message.status === 'failed' || message.errorMessage ? (

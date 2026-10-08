@@ -253,7 +253,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .conv:hover { background: var(--rule); }
 .conv.active { background: var(--rule); box-shadow: inset 3px 0 0 var(--accent); }
 .conv .name { font-weight: 600; font-size: 0.92rem; }
-.conv .time { color: var(--ink-faint); font-size: 0.72rem; white-space: nowrap; }
+.conv .time { color: var(--ink-faint); font-size: 0.72rem; white-space: nowrap; flex: none; margin-left: 8px; }
 .conv .preview { color: var(--ink-soft); font-size: 0.83rem; }
 .conv .meta { display: flex; gap: 5px; align-items: center; margin-top: 3px; flex-wrap: wrap; }
 .thread { background: var(--paper); }

@@ -124,14 +124,37 @@ export function Progress({ parts, total }) {
 }
 
 /* ---------- utilidades de formato compartidas ---------- */
-export function fmtTime(value) {
-  if (!value) return '';
+const MONTHS = ['Ene.', 'Feb.', 'Mar.', 'Abr.', 'May.', 'Jun.', 'Jul.', 'Ago.', 'Sep.', 'Oct.', 'Nov.', 'Dic.'];
+const clock = (d) => d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
+/**
+ * Partes de la fecha de un mensaje: { day, time }.
+ *   hoy        → { day: '',                time: '3:15 p. m.' }
+ *   ayer       → { day: 'Ayer',            time: '3:15 p. m.' }
+ *   este año   → { day: '7 de Oct.',       time: '3:15 p. m.' }
+ *   otro año   → { day: '7 de Oct. 2025',  time: '3:15 p. m.' }
+ */
+export function stampParts(value) {
+  if (!value) return { day: '', time: '' };
   const date = new Date(value);
-  const today = new Date();
-  const sameDay = date.toDateString() === today.toDateString();
-  return sameDay
-    ? date.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
-    : date.toLocaleDateString('es-CO', { day: '2-digit', month: 'short' });
+  if (Number.isNaN(date.getTime())) return { day: '', time: '' };
+  const now = new Date();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const time = clock(date);
+  if (date.toDateString() === now.toDateString()) return { day: '', time };
+  if (date.toDateString() === yesterday.toDateString()) return { day: 'Ayer', time };
+  const year = date.getFullYear() === now.getFullYear() ? '' : ` ${date.getFullYear()}`;
+  return { day: `${date.getDate()} de ${MONTHS[date.getMonth()]}${year}`, time };
+}
+/** "3:15 p. m." (hoy) · "Ayer 3:15 p. m." · "7 de Oct. 3:15 p. m." · "7 de Oct. 2025 3:15 p. m." */
+export function fmtTime(value) {
+  const { day, time } = stampParts(value);
+  return day ? `${day} ${time}` : time;
+}
+/** Fecha completa para el tooltip: "miércoles, 7 de octubre de 2026, 3:15 p. m." */
+export function fmtFull(value) {
+  if (!value) return '';
+  return new Date(value).toLocaleString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 export function fmtDateTime(value) {
   if (!value) return '—';

@@ -3,7 +3,7 @@ import { get, post, patch, del, api } from '../api.js';
 import { getSocket } from '../socket.js';
 import { useRouter } from '../router.jsx';
 import { useAuth, useToast, hasRole } from '../store.jsx';
-import { Avatar, Badge, Button, Chips, Empty, Loading, Switch, Menu, Confirm, ChannelTag, useMediaQuery, MOBILE_QUERY, fmtTime, fmtDateTime, fmtPhone, CONV_STATUS, STAGES, Tag, TagList } from '../components/ui.jsx';
+import { Avatar, Badge, Button, Chips, Empty, Loading, Switch, Menu, Confirm, ChannelTag, useMediaQuery, MOBILE_QUERY, fmtTime, fmtFull, stampParts, fmtDateTime, fmtPhone, CONV_STATUS, STAGES, Tag, TagList } from '../components/ui.jsx';
 import { MessageBubble } from '../components/MessageBubble.jsx';
 import { TemplatePicker } from '../components/TemplatePicker.jsx';
 import AgentTracesModal from '../components/AgentTraces.jsx';
@@ -367,6 +367,7 @@ export default function Inbox({ params }) {
 /* ========================================================================== */
 function ConversationRow({ conversation: c, active, selectMode, selected, canWrite, onClick, onLongPress, onClear, onDelete, onSelect }) {
   const name = c.contact?.name || fmtPhone(c.contact?.waId) || 'Sin nombre';
+  const stamp = stampParts(c.lastMessageAt);
   const pressTimer = useRef(null);
   const pressed = useRef(false);
 
@@ -399,10 +400,12 @@ function ConversationRow({ conversation: c, active, selectMode, selected, canWri
       <div className="grow" style={{ minWidth: 0 }}>
         <div className="row between">
           <span className={`name truncate ${c.unreadCount > 0 ? 'unread' : ''}`}>{name}</span>
-          <span className={`time ${c.unreadCount > 0 ? 'unread' : ''}`}>{fmtTime(c.lastMessageAt)}</span>
+          {/* Hoy: solo la hora. Otros días: la fecha arriba y la hora debajo, para no recortar el nombre. */}
+          <span className={`time ${c.unreadCount > 0 ? 'unread' : ''}`} title={fmtFull(c.lastMessageAt)}>{stamp.day || stamp.time}</span>
         </div>
         <div className="row between" style={{ gap: 6 }}>
           <div className="preview truncate">{c.lastMessagePreview || '—'}</div>
+          {stamp.day ? <span className="time" title={fmtFull(c.lastMessageAt)}>{stamp.time}</span> : null}
           {c.unreadCount > 0 ? <span className="badge solid">{c.unreadCount}</span> : null}
         </div>
         <div className="meta">
