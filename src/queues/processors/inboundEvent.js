@@ -174,7 +174,8 @@ async function handleIncomingMessage(integration, value, incoming, options = {})
 
   // Meta avisa en el chat que el cliente cambió de número (su BSUID cambia).
   if (incoming.type === 'system' && incoming.system?.type === 'user_changed_user_id' && isBsuid(incoming.system?.user_id)) {
-    const previous = sender.bsuid ?? contact.bsuid;
+    // Normalmente from_user_id trae el BSUID anterior; si ya trae el nuevo, se usa el que tenía guardado el contacto.
+    const previous = sender.bsuid && sender.bsuid !== incoming.system.user_id ? sender.bsuid : contact.bsuid;
     await replaceBsuid({ tenantId, previous, current: incoming.system.user_id, phone: incoming.system.wa_id ?? null });
     contact = (await prisma.contact.findUnique({ where: { id: contact.id } })) ?? contact;
   }
@@ -244,6 +245,11 @@ async function handleIncomingMessage(integration, value, incoming, options = {})
     type: 'message:created',
     payload: serializeMessage(message),
   });
+
+  // Avisos de sistema de WhatsApp (p. ej. "el cliente cambió de número" → user_changed_user_id):
+  // quedan en la bandeja, pero no se le entregan al chatbot (no es algo que el cliente escribió;
+  // antes el bot podía contestarle con el menú o "no entendí").
+  if (incoming.type === 'system') return { messageId: message.id, system: incoming.system?.type ?? true };
 
   // options.skipBots: el evento lo reenvió un bot que ya lo está atendiendo
   // (modo espejo), así que no se le vuelve a entregar por el Bot Gateway.
