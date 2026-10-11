@@ -14,6 +14,7 @@ import { declarations, execute } from './tools.js';
 import * as M from './messages.js';
 import { createOrderFromCatalog, lastOrder } from './orders.js';
 import { startCheckout, handleCheckoutStep, handleFlowReply, CHECKOUT_STEPS } from './checkout.js';
+import { contactLabel } from '../whatsapp/identity.js';
 
 /**
  * Motor nativo del CRM: "IA vigilante".
@@ -107,7 +108,7 @@ export async function handleAgentInbound({ tenantId, integration, bot, conversat
     await prisma.conversation.update({ where: { id: conversation.id }, data: { botState: { ...(conversation.botState ?? {}), agent: { ...agentState, updatedAt: new Date().toISOString() } } } }).catch(() => {});
     if (ctx.handoff) {
       await pauseBot({ tenantId, conversationId: conversation.id, minutes: cfg.handoff.pauseMinutes, reason: 'bot_handoff' }).catch(() => {});
-      if (cfg.handoff.notifyEmail) notifyTeam(`Asesor solicitado · ${bot.name}`, [`Cliente: ${contact.name ?? ''} (+${contact.waId})`, `Motivo: ${ctx.handoff}`, `Último mensaje: ${ctx.text || message.type}`]).catch(() => {});
+      if (cfg.handoff.notifyEmail) notifyTeam(`Asesor solicitado · ${bot.name}`, [`Cliente: ${contact.name ?? ''} (${contactLabel(contact)})`, `Motivo: ${ctx.handoff}`, `Último mensaje: ${ctx.text || message.type}`]).catch(() => {});
       await publishEvent({ tenantId, conversationId: conversation.id, type: 'agent:handoff', payload: { reason: ctx.handoff } }).catch(() => {});
     }
   }

@@ -107,7 +107,7 @@ export async function diagnoseIntegration(integration) {
       hasMessages,
       hasMessages ? 'Campo "messages" suscrito' : 'Falta suscribir el campo "messages"',
       `Campos: ${fields.join(', ') || 'ninguno'}`,
-      hasMessages ? null : 'En la configuración del webhook, pulsa "Suscribirse" en messages (y en message_template_status_update, smb_message_echoes, history, smb_app_state_sync).'
+      hasMessages ? null : 'En la configuración del webhook, pulsa "Suscribirse" en messages (y en message_template_status_update, smb_message_echoes, history, smb_app_state_sync, user_id_update).'
     );
   } catch (err) {
     add('webhook_url', true, 'No se pudo leer el webhook de la app', err.message, 'Solo se puede consultar para apps cuyo App Secret conoce el CRM.', 'warn');

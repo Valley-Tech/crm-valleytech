@@ -327,7 +327,9 @@ model Contact {
   id           String   @id @default(uuid())
   tenantId     String   @map("tenant_id")
   channel      Channel  @default(whatsapp)
-  waId         String   @map("wa_id")
+  waId         String   @map("wa_id")   // teléfono; si el cliente escribe solo con @usuario, su BSUID
+  bsuid        String?                    // ID de usuario con alcance de negocio (BSUID) de Meta
+  username     String?                    // nombre de usuario de WhatsApp, sin "@"
   name         String?
   email        String?
   tags         String[] @default([])
@@ -343,6 +345,7 @@ model Contact {
 
   @@unique([tenantId, channel, waId])
   @@index([tenantId])
+  @@index([tenantId, bsuid])
   @@map("contacts")
 }
 
@@ -361,6 +364,7 @@ model Conversation {
   botActive          Boolean            @default(true) @map("bot_active")
   botPausedUntil     DateTime?          @map("bot_paused_until")
   botState           Json?              @map("bot_state")
+  bsuid              String?            // BSUID del cliente para el número de esta conversación
   lastInboundAt      DateTime?          @map("last_inbound_at")
   lastMessageAt      DateTime?          @map("last_message_at")
   lastMessagePreview String?            @map("last_message_preview")
@@ -379,6 +383,7 @@ model Conversation {
   @@index([tenantId, status, lastMessageAt])
   @@index([tenantId, assignedUserId])
   @@index([tenantId, contactId])
+  @@index([bsuid])
   @@map("conversations")
 }
 

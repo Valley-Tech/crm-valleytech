@@ -8,6 +8,7 @@
  * Referencia: https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes
  */
 const META_ERRORS = {
+  131062: 'Este tipo de mensaje no se puede enviar a un cliente que escribe con nombre de usuario (sin número visible), p. ej. plantillas de autenticación. Pídele su número o usa otro tipo de mensaje.',
   131047: 'Fuera de la ventana de 24 h: este número no le escribió al bot en las últimas 24 h, así que WhatsApp solo acepta una plantilla aprobada (no texto libre).',
   131026: 'No se pudo entregar: el número no tiene WhatsApp, bloqueó al negocio o no aceptó los términos nuevos de WhatsApp.',
   131049: 'WhatsApp limitó este envío para no saturar al usuario con mensajes de marketing. Reintenta más tarde.',

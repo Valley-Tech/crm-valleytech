@@ -10,6 +10,7 @@ import { publishEvent } from '../../realtime/events.js';
 import { syncRecipientFromMessage } from '../../services/campaigns.js';
 import { metaCredentials } from '../../whatsapp/credentials.js';
 import { describeMetaError } from '../../lib/metaErrors.js';
+import { addressOf } from '../../whatsapp/identity.js';
 
 async function markFailed(message, { code, reason }) {
   // Con código de Meta se guarda la explicación en español; sin código, el motivo tal cual.
@@ -96,13 +97,20 @@ export default async function processOutboundMessage(job, token) {
 
   const isLastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
 
+  // Teléfono si se conoce; si el cliente escribe solo con @usuario, su BSUID (`recipient`).
+  const address = addressOf({ contact: conversation.contact, conversation });
+  if (!address.to && !address.recipient) {
+    await markFailed(message, { reason: 'El contacto no tiene número ni ID de usuario de WhatsApp (BSUID) para responderle' });
+    return { failed: 'no_address' };
+  }
+
   try {
     const accessToken = metaCredentials(integration);
 
     const { waMessageId } = await sendMessage({
       phoneNumberId: integration.phoneNumberId,
       accessToken,
-      to: conversation.contact.waId,
+      address,
       message: message.content,
     });
 

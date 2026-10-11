@@ -140,6 +140,15 @@ export function ctaUrl(body, { url, buttonText = 'Abrir', header, footer }) {
   };
 }
 
+/**
+ * Botón "Compartir número" de WhatsApp (REQUEST_CONTACT_INFO). Para clientes que
+ * escriben con @usuario sin mostrar su número: si lo tocan, llega un webhook de
+ * contacto con su teléfono y el CRM lo guarda en el contacto.
+ */
+export function requestContactInfo(body = 'Para continuar, compártenos tu número de celular tocando el botón 👇') {
+  return { type: 'interactive', interactive: { type: 'request_contact_info', body: { text: body.slice(0, 1024) }, action: { name: 'request_contact_info' } } };
+}
+
 export function location({ latitude, longitude, name, address }) {
   return { type: 'location', location: { latitude, longitude, name: cut(name, 100), address: cut(address, 200) } };
 }
@@ -166,6 +175,7 @@ export function describe(msg) {
   if (msg.type === 'text') return msg.text;
   if (msg.type === 'template') return `[plantilla ${msg.template?.name}]`;
   if (msg.type === 'location') return `[ubicación: ${msg.location?.name ?? ''}]`;
+  if (msg.type === 'interactive' && msg.interactive?.type === 'request_contact_info') return `[botón Compartir número] ${msg.interactive.body?.text ?? ''}`;
   if (msg.type === 'contacts') return `[contacto: ${msg.contacts?.[0]?.name?.formatted_name ?? ''}]`;
   const i = msg.interactive;
   if (!i) return `[${msg.type}]`;

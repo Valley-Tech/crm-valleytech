@@ -153,6 +153,7 @@ function InteractiveOutbound({ interactive }) {
         </div>
       ))}
       {interactive.type === 'flow' ? <span className="ibtn">{action.parameters?.flow_cta ?? 'Abrir formulario'}</span> : null}
+      {interactive.type === 'request_contact_info' ? <span className="ibtn">📱 Compartir número</span> : null}
       {interactive.type === 'cta_url' ? <a className="ibtn" href={action.parameters?.url} target="_blank" rel="noreferrer">{action.parameters?.display_text ?? 'Abrir enlace'}</a> : null}
     </div>
   );
@@ -206,7 +207,9 @@ function Body({ message }) {
       return (
         <div>
           {raw.contacts.map((c, i) => (
-            <div key={i}><I.user /> {c.name?.formatted_name}{c.phones?.[0]?.phone ? ` · ${c.phones[0].phone}` : ''}</div>
+            <div key={i}>
+            {c.origin === 'contact_request' ? <span className="badge accent">Compartió su número</span> : null} <I.user /> {c.name?.formatted_name}{c.phones?.[0]?.phone ? ` · ${c.phones[0].phone}` : ''}
+          </div>
           ))}
         </div>
       );
@@ -233,7 +236,7 @@ function Body({ message }) {
     return (
       <div>
         {raw.contacts.map((c, i) => (
-          <div key={i}><I.user /> {c.name?.formatted_name}{c.phones?.[0]?.phone ? ` · ${c.phones[0].phone}` : ''}</div>
+          <div key={i}>{c.origin === 'contact_request' ? <><span className="badge accent">Compartió su número</span>{' '}</> : null}<I.user /> {c.name?.formatted_name}{c.phones?.[0]?.phone ? ` · ${c.phones[0].phone}` : ''}</div>
         ))}
       </div>
     );

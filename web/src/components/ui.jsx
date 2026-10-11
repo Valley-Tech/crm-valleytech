@@ -166,9 +166,16 @@ export function fmtDuration(seconds) {
   if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
   return `${(seconds / 3600).toFixed(1)} h`;
 }
-export function fmtPhone(waId) {
-  if (!waId) return '';
+/** ¿El wa_id es un teléfono? (si no, es el BSUID de un cliente que escribe con @usuario). */
+export const isPhoneId = (waId) => /^\d{6,15}$/.test(String(waId ?? ''));
+/**
+ * Teléfono legible; para clientes con nombre de usuario sin número visible
+ * (wa_id = BSUID "CO.1349…") devuelve "@usuario" o "Sin número visible".
+ */
+export function fmtPhone(waId, username) {
+  if (!waId) return username ? `@${username}` : '';
   const s = String(waId);
+  if (!isPhoneId(s)) return username ? `@${username}` : 'Sin número visible';
   return s.startsWith('57') && s.length === 12 ? `+57 ${s.slice(2, 5)} ${s.slice(5, 8)} ${s.slice(8)}` : `+${s}`;
 }
 export const STATUS_LABEL = { queued: 'en cola', sent: 'enviado', delivered: 'entregado', read: 'leído', failed: 'falló', received: 'recibido' };

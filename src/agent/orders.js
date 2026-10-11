@@ -9,6 +9,7 @@ import { publishEvent } from '../realtime/events.js';
 import { notifyTeam } from '../billing/emails.js';
 import * as sheets from '../integrations/googleSheets.js';
 import { fmtCop } from './messages.js';
+import { phoneOf } from '../whatsapp/identity.js';
 
 /**
  * Pedidos del motor nativo: creación desde el carrito del catálogo de WhatsApp
@@ -160,7 +161,9 @@ export function statusLabel(order) {
 export async function registerInSheet({ order, bot, cfg, waId }) {
   if (!cfg.sheets?.enabled || !cfg.sheets.spreadsheetId || !sheets.sheetsConfigured()) return null;
   const c = order.customer ?? {};
-  const phone = waId ?? (await prisma.contact.findUnique({ where: { id: order.contactId ?? '' }, select: { waId: true } }).catch(() => null))?.waId ?? '';
+  const who = waId ? { waId } : await prisma.contact.findUnique({ where: { id: order.contactId ?? '' }, select: { waId: true, username: true } }).catch(() => null);
+  // Columna A: teléfono de WhatsApp; si el cliente escribe con @usuario sin número visible, su @usuario.
+  const phone = who ? (phoneOf(who) ?? (who.username ? `@${who.username}` : who.waId ?? '')) : '';
   const sheetName = cfg.sheets.mode === 'single' ? cfg.sheets.sheetName || 'Pedidos' : sheets.todaySheetName();
   await sheets.ensureSheet(cfg.sheets.spreadsheetId, sheetName, { templateSheet: cfg.sheets.mode === 'single' ? null : cfg.sheets.templateSheet });
   const values = [

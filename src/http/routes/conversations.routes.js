@@ -86,6 +86,9 @@ function serializeConversation(conversation, bots = []) {
       ? {
           id: conversation.contact.id,
           waId: conversation.contact.waId,
+          username: conversation.contact.username ?? null,
+          // false: el cliente escribe con @usuario y no muestra su número (wa_id = BSUID).
+          hasPhone: /^\d{6,15}$/.test(conversation.contact.waId ?? ''),
           name: conversation.contact.name,
           tags: conversation.contact.tags,
         }
@@ -151,6 +154,7 @@ router.get(
               OR: [
                 { name: { contains: q, mode: 'insensitive' } },
                 { waId: { contains: q } },
+                { username: { contains: q.replace(/^@/, ''), mode: 'insensitive' } },
               ],
             },
           }
@@ -626,7 +630,7 @@ router.get(
       tenantId: req.auth.tenantId,
       ...contactWhere(req.auth.scope),
       ...(integrationId ? { conversations: { some: { integrationId } } } : {}),
-      ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { waId: { contains: q } }] } : {}),
+      ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { waId: { contains: q } }, { username: { contains: q.replace(/^@/, ''), mode: 'insensitive' } }] } : {}),
       ...(tag ? { tags: { has: tag } } : {}),
     };
     const [items, total, bots] = await Promise.all([
@@ -724,7 +728,7 @@ router.patch(
           tenantId: req.auth.tenantId,
           conversationId: c.id,
           type: 'conversation:updated',
-          payload: { id: c.id, contact: { id: updated.id, waId: updated.waId, name: updated.name, tags: updated.tags } },
+          payload: { id: c.id, contact: { id: updated.id, waId: updated.waId, username: updated.username ?? null, name: updated.name, tags: updated.tags } },
         });
       }
     }

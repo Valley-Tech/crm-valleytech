@@ -5,6 +5,7 @@ import { decryptSecret } from '../lib/crypto.js';
 import { signBotPayload } from '../lib/signature.js';
 import { botDispatchQueue } from '../queues/index.js';
 import { windowExpiresAt } from './conversations.js';
+import { phoneOf } from '../whatsapp/identity.js';
 
 /**
  * Bot Gateway: el contrato entre el CRM y tus chatbots.
@@ -33,8 +34,13 @@ export function buildBotEvent({ event, tenant, conversation, contact, message, i
     },
     contact: {
       id: contact.id,
+      // Dirección del cliente: su teléfono o, si escribe solo con @usuario, su BSUID
+      // ("CO.1349…"). El bot responde a ese mismo valor y el CRM sabe enviarlo.
       waId: contact.waId,
-      name: contact.name,
+      phone: phoneOf(contact),          // null si el cliente no muestra su número
+      bsuid: conversation.bsuid ?? contact.bsuid ?? null,
+      username: contact.username ?? null,
+      name: contact.name ?? (contact.username ? `@${contact.username}` : null),
       tags: contact.tags,
     },
     message: message
@@ -43,7 +49,9 @@ export function buildBotEvent({ event, tenant, conversation, contact, message, i
           waMessageId: message.waMessageId,
           type: message.type,
           text: message.text,
-          content: message.content,
+          // Los bots leen `content.from` como el id del cliente: si Meta no mandó el
+          // teléfono (cliente con @usuario), se completa con la dirección del contacto.
+          content: withSender(message.content, contact),
           createdAt: message.createdAt,
         }
       : null,
@@ -114,4 +122,10 @@ export async function deliverToBot({ botId, payload }) {
   });
 
   return { status: response.status };
+}
+
+/** Copia del mensaje de Meta con `from` siempre presente (teléfono o BSUID). */
+function withSender(content, contact) {
+  if (!content || typeof content !== 'object' || content.from) return content;
+  return { ...content, from: contact.waId };
 }

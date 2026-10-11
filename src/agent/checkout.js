@@ -2,6 +2,7 @@ import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
 import * as M from './messages.js';
 import { finalizeOrder, normalizePayment, labelPayment, summaryText } from './orders.js';
+import { phoneOf } from '../whatsapp/identity.js';
 
 /**
  * Cierre del pedido. Dos caminos, igual que en Samuelito / Mishabella / MerkCentro:
@@ -58,12 +59,17 @@ export async function handleCheckoutStep(ctx) {
     case 'co_name':
       if (!text) return false;
       data.name = text.slice(0, 80);
-      ctx.queue(M.buttons(`Gracias, *${data.name}*. ¿A qué celular te contactamos? 📱`, [{ id: 'co:same', title: 'Este mismo número' }]));
+      // Si el cliente escribe con @usuario y no muestra su número, no hay "este mismo número".
+      ctx.queue(phoneOf(ctx.contact)
+        ? M.buttons(`Gracias, *${data.name}*. ¿A qué celular te contactamos? 📱`, [{ id: 'co:same', title: 'Este mismo número' }])
+        : M.requestContactInfo(`Gracias, *${data.name}*. ¿A qué número de celular te contactamos? 📱 Toca *Compartir número* o escríbelo.`));
       ctx.setState({ ...state, step: 'co_phone', checkout: data });
       return true;
 
     case 'co_phone': {
-      const digits = ctx.replyId === 'co:same' ? ctx.contact.waId : text.replace(/\D/g, '');
+      // Tocó "Compartir número": el teléfono llega en la tarjeta de contacto (y ya quedó en el contacto).
+      const shared = ctx.incoming?.contacts?.find((c) => c.origin === 'contact_request')?.phones?.find((p) => p.wa_id)?.wa_id;
+      const digits = shared ?? (ctx.replyId === 'co:same' && phoneOf(ctx.contact) ? phoneOf(ctx.contact) : text.replace(/\D/g, ''));
       if (!digits || digits.length < 7) { ctx.queue(M.text('Escríbeme un número de celular válido, por favor 📱')); return true; }
       data.phone = digits;
       ctx.queue(M.buttons('¿A qué dirección y ciudad enviamos tu pedido? 📦', [{ id: 'co:pickup', title: 'Recojo en el local' }]));

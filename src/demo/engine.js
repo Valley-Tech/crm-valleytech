@@ -34,6 +34,8 @@ export async function isDemoLine(integration) {
 }
 
 export async function findDemoForPhone(tenantId, waId) {
+  // Clientes con @usuario sin número visible llegan con BSUID ("CO.1349…"): no es un teléfono.
+  if (/^[A-Z]{2}\./.test(String(waId ?? ''))) return null;
   const phone = digits(waId);
   if (!phone) return null;
   // Tolerante al 57: el dueño pudo registrar "3161234567" y Meta manda "573161234567".

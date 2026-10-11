@@ -17,6 +17,7 @@ import { nativeBotFor, handleAgentInbound } from '../../agent/orchestrator.js';
 import { syncRecipientFromMessage } from '../../services/campaigns.js';
 import { noteUnknownPhoneNumber, touchIntegrationActivity, notePartnerAdded, clearPartnerAdded } from '../../services/webhookDiagnostics.js';
 import { describeMetaError } from '../../lib/metaErrors.js';
+import { senderOf, resolveContact, contactForId, rememberConversationBsuid, replaceBsuid, isPhone, isBsuid, cleanUsername } from '../../whatsapp/identity.js';
 
 const MEDIA_TYPES = new Set(['image', 'video', 'audio', 'document', 'sticker']);
 
@@ -82,6 +83,10 @@ export default async function processInboundEvent(job) {
       return handleContactSync(integration, value);
     case 'history':
       return handleHistorySync(integration, value);
+    case 'user_id_update':
+      return handleUserIdUpdate(integration, value);
+    case 'business_username_updates':
+      return handleBusinessUsername(integration, value);
     default:
       logger.info({ field }, 'Campo de webhook sin manejador');
       return { skipped: 'unhandled_field' };
@@ -153,21 +158,34 @@ async function handleStatuses(integration, statuses) {
 
 async function handleIncomingMessage(integration, value, incoming, options = {}) {
   const { tenantId, channel } = integration;
-  const waId = incoming.from;
-  const profileName = value?.contacts?.find((c) => c.wa_id === waId)?.profile?.name;
+  // Clientes con nombre de usuario (@usuario) pueden escribir sin mostrar su número:
+  // Meta omite `from`/`wa_id` y manda el BSUID (`from_user_id`/`user_id`). Antes eso
+  // rompía aquí (wa_id vacío) y el bot nunca respondía.
+  const sender = senderOf(value, incoming);
+  // El cliente tocó "Compartir número" (REQUEST_CONTACT_INFO) o compartió su propio contacto.
+  const shared = sharedPhoneOf(incoming);
+  if (shared && !sender.phone) sender.phone = shared;
 
-  const contact = await prisma.contact.upsert({
-    where: { tenantId_channel_waId: { tenantId, channel, waId } },
-    update: profileName ? { name: profileName } : {},
-    create: { tenantId, channel, waId, name: profileName },
-  });
+  let contact = await resolveContact({ tenantId, channel, ...sender });
+  if (!contact) {
+    logger.warn({ waMessageId: incoming.id, integrationId: integration.id }, 'Mensaje sin teléfono ni BSUID: no se puede identificar al cliente');
+    return { skipped: 'no_sender' };
+  }
 
-  const conversation = await findOrCreateConversation({
+  // Meta avisa en el chat que el cliente cambió de número (su BSUID cambia).
+  if (incoming.type === 'system' && incoming.system?.type === 'user_changed_user_id' && isBsuid(incoming.system?.user_id)) {
+    const previous = sender.bsuid ?? contact.bsuid;
+    await replaceBsuid({ tenantId, previous, current: incoming.system.user_id, phone: incoming.system.wa_id ?? null });
+    contact = (await prisma.contact.findUnique({ where: { id: contact.id } })) ?? contact;
+  }
+
+  let conversation = await findOrCreateConversation({
     tenantId,
     contactId: contact.id,
     channel,
     integrationId: integration.id,
   });
+  conversation = await rememberConversationBsuid(conversation, sender.bsuid);
 
   const text = extractText(incoming);
 
@@ -263,6 +281,14 @@ async function handleIncomingMessage(integration, value, incoming, options = {})
   return { messageId: message.id };
 }
 
+/** Teléfono que el cliente compartió al tocar "Compartir número" (o al mandar su propio contacto). */
+function sharedPhoneOf(incoming) {
+  if (incoming?.type !== 'contacts') return null;
+  const card = incoming.contacts?.find((c) => c.origin === 'contact_request');
+  const phone = card?.phones?.find((p) => isPhone(p.wa_id))?.wa_id;
+  return phone ?? null;
+}
+
 /** Saca el texto útil de cualquier forma de mensaje entrante. */
 function extractText(incoming) {
   if (incoming.text?.body) return incoming.text.body;
@@ -275,6 +301,9 @@ function extractText(incoming) {
   if (incoming.document?.caption) return incoming.document.caption;
   if (incoming.order) return '[pedido del catálogo]';
   if (incoming.location) return '[ubicación]';
+  if (incoming.type === 'contacts' && incoming.contacts?.some((c) => c.origin === 'contact_request')) return '[compartió su número]';
+  if (incoming.type === 'contacts') return `[contacto: ${incoming.contacts?.[0]?.name?.formatted_name ?? ''}]`;
+  if (incoming.type === 'system') return incoming.system?.body ?? '[aviso del sistema]';
   // Meta no entrega ciertos tipos (encuestas, eventos, "ver una vez", mensajes temporales…).
   if (incoming.type === 'unsupported' || incoming.errors) return '[mensaje no compatible con la API]';
   return null;
@@ -341,21 +370,22 @@ async function handleMessageEchoes(integration, value) {
   const { tenantId, channel } = integration;
 
   for (const echo of value?.message_echoes ?? []) {
-    const waId = echo.to;
-    if (!waId) continue;
+    // Clientes con @usuario: el eco puede traer el BSUID en vez del teléfono.
+    const echoBsuid = [echo.to_user_id, echo.recipient_user_id, echo.to].find(isBsuid) ?? null;
+    const echoPhone = isPhone(echo.to) ? echo.to : null;
+    if (!echoPhone && !echoBsuid && !echo.to) continue;
 
-    const contact = await prisma.contact.upsert({
-      where: { tenantId_channel_waId: { tenantId, channel, waId } },
-      update: {},
-      create: { tenantId, channel, waId },
-    });
+    const contact = echoPhone || echoBsuid
+      ? await resolveContact({ tenantId, channel, phone: echoPhone, bsuid: echoBsuid })
+      : await contactForId({ tenantId, channel, id: echo.to });
 
-    const conversation = await findOrCreateConversation({
+    let conversation = await findOrCreateConversation({
       tenantId,
       contactId: contact.id,
       channel,
       integrationId: integration.id,
     });
+    conversation = await rememberConversationBsuid(conversation, echoBsuid);
 
     try {
       await prisma.message.create({
@@ -444,11 +474,8 @@ async function handleHistorySync(integration, value) {
       const waId = thread.id;
       if (!waId) continue;
 
-      const contact = await prisma.contact.upsert({
-        where: { tenantId_channel_waId: { tenantId, channel, waId } },
-        update: {},
-        create: { tenantId, channel, waId },
-      });
+      // El id del hilo es el teléfono o, para clientes con @usuario, su BSUID.
+      const contact = await contactForId({ tenantId, channel, id: waId });
 
       const conversation = await findOrCreateConversation({
         tenantId,
@@ -491,4 +518,40 @@ async function handleHistorySync(integration, value) {
   });
 
   return { imported };
+}
+
+// ---------------------------------------------------------------------------
+// user_id_update: el BSUID de un cliente cambió (cambió de número de teléfono)
+// ---------------------------------------------------------------------------
+async function handleUserIdUpdate(integration, value) {
+  const { tenantId } = integration;
+  let updated = 0;
+  for (const item of value?.user_id_update ?? []) {
+    const previous = item?.user_id?.previous;
+    const current = item?.user_id?.current;
+    if (!previous || !current) continue;
+    updated += await replaceBsuid({ tenantId, previous, current, phone: item?.wa_id ?? null });
+  }
+  // Algunos webhooks traen el @usuario actualizado en contacts[].profile.
+  for (const c of value?.contacts ?? []) {
+    const username = cleanUsername(c?.profile?.username);
+    if (username && isBsuid(c?.user_id)) {
+      await prisma.contact.updateMany({ where: { tenantId, OR: [{ bsuid: c.user_id }, { waId: c.user_id }] }, data: { username } });
+    }
+  }
+  logger.info({ integrationId: integration.id, updated }, 'user_id_update: BSUID actualizado');
+  return { updated };
+}
+
+// ---------------------------------------------------------------------------
+// business_username_updates: el @usuario del número del negocio (aprobado, reservado o borrado)
+// ---------------------------------------------------------------------------
+async function handleBusinessUsername(integration, value) {
+  logger.info({ integrationId: integration.id, username: value?.username, status: value?.status }, 'Nombre de usuario del negocio actualizado');
+  await publishEvent({
+    tenantId: integration.tenantId,
+    type: 'integration:updated',
+    payload: { id: integration.id, event: 'business_username', username: value?.username ?? null, status: value?.status ?? null },
+  });
+  return { username: value?.username ?? null, status: value?.status ?? null };
 }

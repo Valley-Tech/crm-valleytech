@@ -144,7 +144,7 @@ function CampaignDetail({ id, onBack }) {
               {recipients.map((r) => (
                 <tr key={r.id}>
                   <td>{r.contact?.name || '—'}</td>
-                  <td className="mono">{r.waId}</td>
+                  <td className="mono">{/^\d+$/.test(r.waId ?? '') ? r.waId : 'Sin número visible'}</td>
                   <td><Badge tone={{ read: 'ok', delivered: 'accent', sent: 'info', failed: 'crit', queued: 'warn' }[r.status] ?? ''}>{r.status}</Badge></td>
                   <td className="small">{fmtDateTime(r.sentAt)}</td>
                   <td className="small" style={{ color: 'var(--crit)' }}>{r.errorMessage ?? ''}</td>

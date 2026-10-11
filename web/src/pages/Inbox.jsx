@@ -3,7 +3,7 @@ import { get, post, patch, del, api } from '../api.js';
 import { getSocket } from '../socket.js';
 import { useRouter } from '../router.jsx';
 import { useAuth, useToast, hasRole } from '../store.jsx';
-import { Avatar, Badge, Button, Chips, Empty, Loading, Switch, Menu, Confirm, ChannelTag, useMediaQuery, MOBILE_QUERY, fmtTime, fmtFull, stampParts, fmtDateTime, fmtPhone, CONV_STATUS, STAGES, Tag, TagList } from '../components/ui.jsx';
+import { Avatar, Badge, Button, Chips, Empty, Loading, Switch, Menu, Confirm, ChannelTag, useMediaQuery, MOBILE_QUERY, fmtTime, fmtFull, stampParts, fmtDateTime, fmtPhone, isPhoneId, CONV_STATUS, STAGES, Tag, TagList } from '../components/ui.jsx';
 import { MessageBubble } from '../components/MessageBubble.jsx';
 import { TemplatePicker } from '../components/TemplatePicker.jsx';
 import AgentTracesModal from '../components/AgentTraces.jsx';
@@ -187,7 +187,7 @@ export default function Inbox({ params }) {
     toast(r.botActive ? 'Bot reactivado en esta conversación' : 'Bot pausado: el CRM no dejará que responda aquí');
   }
 
-  const nameOf = (c) => c?.contact?.name || fmtPhone(c?.contact?.waId) || 'este chat';
+  const nameOf = (c) => c?.contact?.name || fmtPhone(c?.contact?.waId, c?.contact?.username) || 'este chat';
 
   async function runConfirm() {
     if (!confirm) return;
@@ -366,7 +366,7 @@ export default function Inbox({ params }) {
 
 /* ========================================================================== */
 function ConversationRow({ conversation: c, active, selectMode, selected, canWrite, onClick, onLongPress, onClear, onDelete, onSelect }) {
-  const name = c.contact?.name || fmtPhone(c.contact?.waId) || 'Sin nombre';
+  const name = c.contact?.name || fmtPhone(c.contact?.waId, c.contact?.username) || 'Sin nombre';
   const stamp = stampParts(c.lastMessageAt);
   const pressTimer = useRef(null);
   const pressed = useRef(false);
@@ -395,7 +395,7 @@ function ConversationRow({ conversation: c, active, selectMode, selected, canWri
       {selectMode ? (
         <span className={`select-dot ${selected ? 'on' : ''}`} aria-hidden="true">{selected ? <I.check /> : null}</span>
       ) : (
-        <Avatar name={c.contact?.name || c.contact?.waId} />
+        <Avatar name={c.contact?.name || c.contact?.username || c.contact?.waId} />
       )}
       <div className="grow" style={{ minWidth: 0 }}>
         <div className="row between">
@@ -530,21 +530,21 @@ function Thread({ conversation: c, messages, onBack, onTogglePanel, onToggleBot,
     textRef.current?.focus();
   }
 
-  const title = c.contact?.name || fmtPhone(c.contact?.waId);
+  const title = c.contact?.name || fmtPhone(c.contact?.waId, c.contact?.username);
 
   return (
     <>
       <div className="thread-head">
         <div className="row thread-title" style={{ minWidth: 0 }} onClick={onTogglePanel} role="button" tabIndex={0} title="Ver info del contacto">
           <button className="btn ghost icon" onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Volver" style={{ display: 'inline-flex' }}><I.back /></button>
-          <Avatar name={c.contact?.name || c.contact?.waId} />
+          <Avatar name={c.contact?.name || c.contact?.username || c.contact?.waId} />
           <div style={{ minWidth: 0 }}>
             <div className="truncate" style={{ fontWeight: 600 }}>{title}</div>
             <div className="tiny faint row" style={{ gap: 6, flexWrap: 'nowrap' }}>
               <ChannelTag bot={c.bot} integration={c.integration} />
               {!isMobile ? <TagList tags={c.contact?.tags ?? []} max={3} /> : null}
               <span className="truncate">
-                {isMobile ? (c.botActive ? 'bot activo' : c.botPausedUntil ? 'bot en pausa' : CONV_STATUS[c.status]) : `${fmtPhone(c.contact?.waId)} · ${CONV_STATUS[c.status]} · ${c.pipelineStage}`}
+                {isMobile ? (c.botActive ? 'bot activo' : c.botPausedUntil ? 'bot en pausa' : CONV_STATUS[c.status]) : `${fmtPhone(c.contact?.waId, c.contact?.username)} · ${CONV_STATUS[c.status]} · ${c.pipelineStage}`}
                 {isMobile ? ' · toca para ver info' : ''}
               </span>
             </div>
@@ -651,6 +651,7 @@ function ContactPanel({ conversation: c, notes, users, hasBots, mobile = false, 
   const [tag, setTag] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   useEffect(() => { setName(c.contact?.name ?? ''); }, [c.contact?.id, c.contact?.name]);
 
@@ -675,6 +676,18 @@ function ContactPanel({ conversation: c, notes, users, hasBots, mobile = false, 
     const updated = await patch(`/api/contacts/${c.contact.id}`, { tags });
     onContactUpdate(updated);
   }
+  // Botón "Compartir número" de WhatsApp (REQUEST_CONTACT_INFO) para clientes sin número visible.
+  async function requestPhone() {
+    setAsking(true);
+    try {
+      await post(`/api/conversations/${c.id}/messages`, {
+        type: 'interactive',
+        keepBotActive: true,
+        interactive: { type: 'request_contact_info', body: { text: '¿Nos compartes tu número de celular? Así podemos llamarte o confirmar tu pedido. Toca el botón 👇' }, action: { name: 'request_contact_info' } },
+      });
+      toast('Le enviamos el botón para compartir su número');
+    } catch (err) { toast(err.message, { error: true }); } finally { setAsking(false); }
+  }
   async function addNote() {
     if (!note.trim()) return;
     setBusy(true);
@@ -697,13 +710,24 @@ function ContactPanel({ conversation: c, notes, users, hasBots, mobile = false, 
       ) : null}
       <div className="pane-scroll">
         <div className="section" style={{ alignItems: 'center', textAlign: 'center' }}>
-          <Avatar name={c.contact?.name || c.contact?.waId} size="lg" />
+          <Avatar name={c.contact?.name || c.contact?.username || c.contact?.waId} size="lg" />
           {canWrite ? (
             <input className="input" style={{ textAlign: 'center', fontWeight: 600 }} value={name} placeholder="Nombre del contacto" onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} />
           ) : (
             <strong>{c.contact?.name || 'Sin nombre'}</strong>
           )}
-          <a className="mono small" href={`https://wa.me/${c.contact?.waId}`} target="_blank" rel="noreferrer">{fmtPhone(c.contact?.waId)}</a>
+          {isPhoneId(c.contact?.waId) ? (
+            <>
+              <a className="mono small" href={`https://wa.me/${c.contact?.waId}`} target="_blank" rel="noreferrer">{fmtPhone(c.contact?.waId)}</a>
+              {c.contact?.username ? <span className="small faint">@{c.contact.username}</span> : null}
+            </>
+          ) : (
+            <>
+              <span className="mono small">{c.contact?.username ? `@${c.contact.username}` : 'Cliente con nombre de usuario'}</span>
+              <span className="tiny faint" style={{ maxWidth: 240 }}>Escribe con su nombre de usuario de WhatsApp y no muestra su número. El bot y tu equipo le responden igual.</span>
+              {canWrite ? <Button size="sm" variant="ghost" loading={asking} onClick={requestPhone} title="Le llega un botón de WhatsApp para compartir su número con un toque">Pedir su número</Button> : null}
+            </>
+          )}
           {!mobile ? <button className="btn ghost sm" onClick={onClose}>Ocultar panel</button> : null}
         </div>
 

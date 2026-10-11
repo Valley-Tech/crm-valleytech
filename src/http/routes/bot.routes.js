@@ -13,6 +13,7 @@ import logger from '../../lib/logger.js';
 import { answer, conversationHistory, historyFromMessages, aiReadiness, READINESS_MESSAGES, loadProducts } from '../../ai/knowledge.js';
 import { searchProducts, productsText } from '../../ai/products.js';
 import env from '../../config/env.js';
+import { contactForId, findContactForId, rememberConversationBsuid, isBsuid } from '../../whatsapp/identity.js';
 import {
   findOrCreateConversation,
   findOpenConversation,
@@ -88,13 +89,11 @@ async function conversationForBot(bot, { conversationId, to, phoneNumberId }) {
     return conversation;
   }
 
-  // Envío proactivo: si el contacto no existe todavía, se crea.
-  const contact = await prisma.contact.upsert({
-    where: { tenantId_channel_waId: { tenantId, channel, waId: to } },
-    update: {},
-    create: { tenantId, channel, waId: to },
-  });
-  return findOrCreateConversation({ tenantId, contactId: contact.id, channel, integrationId });
+  // Envío proactivo: si el contacto no existe todavía, se crea. `to` puede ser un
+  // teléfono o el BSUID de un cliente con @usuario (el que el CRM le entregó al bot).
+  const contact = await contactForId({ tenantId, channel, id: to });
+  const conversation = await findOrCreateConversation({ tenantId, contactId: contact.id, channel, integrationId });
+  return isBsuid(to) ? rememberConversationBsuid(conversation, to) : conversation;
 }
 
 router.post(
@@ -234,11 +233,11 @@ router.get(
   asyncHandler(async (req, res) => {
     const { tenantId, channel } = req.bot;
     const waId = String(req.query.to ?? '').trim();
-    if (!waId) throw badRequest('Indica ?to=<número en formato internacional sin +>');
+    if (!waId) throw badRequest('Indica ?to=<número en formato internacional sin +, o el BSUID del cliente>');
 
     // Solo el chat de ESTE número: el mismo cliente puede tener otro chat con otro chatbot.
     const integrationId = await integrationForBot(req.bot, req.query.phoneNumberId ? String(req.query.phoneNumberId) : undefined);
-    const contact = await prisma.contact.findUnique({ where: { tenantId_channel_waId: { tenantId, channel, waId } } });
+    const contact = await findContactForId({ tenantId, channel, id: waId });
     const conversation = contact ? await findOpenConversation({ tenantId, contactId: contact.id, channel, integrationId }) : null;
 
     // Si la pausa caducó por inactividad, aquí se levanta (el bot en modo espejo consulta esto antes de responder).
@@ -249,7 +248,7 @@ router.get(
       botActive,
       botPausedUntil: botActive ? null : conversation?.botPausedUntil ?? null,
       botState: conversation?.botState ?? null,
-      contact: contact ? { id: contact.id, waId: contact.waId, name: contact.name } : null,
+      contact: contact ? { id: contact.id, waId: contact.waId, name: contact.name, username: contact.username ?? null } : null,
     });
   })
 );
@@ -388,7 +387,7 @@ router.post(
         // (otro número) no debe influir en la respuesta ni filtrarse entre negocios.
         const { tenantId, channel } = req.bot;
         const integrationId = await integrationForBot(req.bot, input.phoneNumberId);
-        const contact = await prisma.contact.findUnique({ where: { tenantId_channel_waId: { tenantId, channel, waId: input.to } } });
+        const contact = await findContactForId({ tenantId, channel, id: input.to });
         const conversation = contact ? await findOpenConversation({ tenantId, contactId: contact.id, channel, integrationId }) : null;
         conversationId = conversation?.id ?? null;
       }
