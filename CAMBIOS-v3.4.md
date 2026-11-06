@@ -1,5 +1,20 @@
 # CRM ValleyTech v3.4: fallas de los chatbots, visibles en el CRM y analizadas con IA
 
+## v3.4.1 (2026-11-06): Fallas solo para Administrador y SuperAdmin
+- **Analítica → Fallas (IA)** ya no aparece para Dueño, Agente ni Lector. Los clientes del SaaS se registran como Dueño, así que no ven fallas técnicas.
+- **Tarjetas de falla en la Bandeja:** también solo para Administrador y SuperAdmin.
+- **API:** `/api/failures/*` y `/api/conversations/:id/failures` exigen Administrador (403 para los demás). Un Administrador con números asignados sigue viendo solo los suyos.
+- **Tiempo real:** el evento `bot:failure` solo se envía a Administrador y SuperAdmin (salas `…:admin` en `src/realtime/io.js`, eventos con `adminOnly`).
+- **Archivos:**
+  - `src/http/routes/failures.routes.js`
+  - `src/realtime/io.js`
+  - `src/services/failures.js`
+  - `web/src/pages/Analytics.jsx`
+  - `web/src/pages/Inbox.jsx`
+  - `README.md`
+- Sin migración. Redeploy de **web y worker**.
+
+
 Fecha: 2026-11-06
 
 ## El problema
@@ -42,7 +57,7 @@ Dentro del chat del cliente aparece una **tarjeta roja**, en orden cronológico 
 Los avisos (p. ej. ventana de 24 h) salen en ámbar.
 
 ### 3. Analítica → Fallas (IA)
-Pestaña para Dueño, Administrador y SuperAdmin. Cada Dueño ve solo sus números.
+Pestaña solo para Administrador y SuperAdmin (v3.4.1). Un Administrador con números asignados ve solo los suyos.
 
 - **KPIs:** fallas, problemas abiertos, mensajes sin entregar, clientes afectados y chatbots con fallas.
 - **Gráficas:** fallas por día, dónde fallan y por chatbot. Filtros de 24 h, 7 días o 30 días, y por chatbot.

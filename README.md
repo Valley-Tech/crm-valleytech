@@ -295,8 +295,8 @@ Todo bajo `/api` exige `Authorization: Bearer <token>` salvo el login.
 | GET/POST/PATCH/DELETE | `/api/bots` · `/api/bots/:id/ai` | superadmin |
 | GET/POST/PATCH/DELETE | `/api/users` · `/api/users/options` | admin (sus números) / superadmin (todos) |
 | GET | `/api/usage/summary` | superadmin |
-| GET | `/api/conversations/:id/failures` | cualquiera (fallas del chatbot en ese chat) |
-| GET/POST/PATCH | `/api/failures/summary` · `/groups` · `/groups/:id` · `/groups/:id/analyze` | dueño (sus números) |
+| GET | `/api/conversations/:id/failures` | admin (fallas del chatbot en ese chat) |
+| GET/POST/PATCH | `/api/failures/summary` · `/groups` · `/groups/:id` · `/groups/:id/analyze` | admin / superadmin |
 
 Roles, de menor a mayor: `viewer` (Lector) → `agent` (Agente) → `owner` (Dueño de chatbot) → `admin` (Administrador: además gestiona usuarios) → `superadmin` (dueño del CRM: ve y configura todo).
 

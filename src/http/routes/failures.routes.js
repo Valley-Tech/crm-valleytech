@@ -11,6 +11,7 @@ import { defaultProvider } from '../../agent/llm.js';
 
 /**
  * Fallas de los chatbots (v3.4).
+ *  Solo Administrador y SuperAdmin (v3.4.1): los Dueños de chatbot (clientes del SaaS) no ven fallas técnicas.
  *  GET   /api/conversations/:id/failures        fallas de una conversación (bandeja)
  *  GET   /api/failures/summary?from&to&botId     KPIs, por día, por origen y por chatbot
  *  GET   /api/failures/groups?status&botId&from&to
@@ -23,6 +24,7 @@ const router = Router();
 router.get(
   '/conversations/:id/failures',
   requireAuth,
+  requireRole('admin'),
   asyncHandler(async (req, res) => {
     const conv = await prisma.conversation.findFirst({ where: { id: req.params.id, tenantId: req.auth.tenantId, ...integrationWhere(req.auth.scope) }, select: { id: true } });
     if (!conv) throw notFound('Conversación no encontrada');
@@ -32,7 +34,7 @@ router.get(
   })
 );
 
-router.use('/failures', requireAuth, requireRole('owner'));
+router.use('/failures', requireAuth, requireRole('admin'));
 
 async function botsById(tenantId, ids) {
   const unique = [...new Set(ids.filter(Boolean))];
@@ -41,7 +43,7 @@ async function botsById(tenantId, ids) {
   return new Map(bots.map((b) => [b.id, b]));
 }
 
-/** Filtro por alcance: el Dueño solo ve las fallas de sus números / chatbots. */
+/** Filtro por alcance: un Administrador con números asignados solo ve las fallas de sus números / chatbots. */
 async function scopeWhere(req) {
   const { scope, tenantId } = req.auth;
   const where = { tenantId };

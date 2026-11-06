@@ -112,8 +112,8 @@ export default function Inbox({ params }) {
       setMessages(msgs.items);
       setNotes(nts.items);
       setFailures([]);
-      // Fallas del chatbot (log + mensaje que no salió). No bloquea el hilo si falla.
-      get(`/api/conversations/${id}/failures`).then((f) => setFailures(f.items ?? [])).catch(() => {});
+      // Fallas del chatbot (log + mensaje que no salió): solo Administrador y SuperAdmin. No bloquea el hilo.
+      if (hasRole(user, 'admin')) get(`/api/conversations/${id}/failures`).then((f) => setFailures(f.items ?? [])).catch(() => {});
       if (conv.unreadCount > 0) {
         post(`/api/conversations/${id}/read`).then(() => {
           setList((s) => ({ ...s, items: s.items.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)) }));
@@ -125,7 +125,7 @@ export default function Inbox({ params }) {
     } finally {
       setLoadingThread(false);
     }
-  }, [toast, navigate]);
+  }, [toast, navigate, user]);
 
   useEffect(() => {
     setPanelMobile(false);

@@ -12,6 +12,9 @@ import { loadAccess } from '../services/access.js';
 const integrationRoom = (tenantId, integrationId) => `tenant:${tenantId}:int:${integrationId}`;
 /** Sala "comodín" de los usuarios con alcance limitado (eventos sin número: campañas, chats ya borrados). */
 const scopedRoom = (tenantId) => `tenant:${tenantId}:scoped`;
+// Salas paralelas solo para Administrador y SuperAdmin (eventos con adminOnly, p. ej. bot:failure).
+const adminRoom = (room) => `${room}:admin`;
+const ADMIN_ROLES = new Set(['admin', 'superadmin']);
 
 // conversationId → integrationId (caché corta: evita una consulta por evento).
 const convCache = new Map();
@@ -41,7 +44,7 @@ export function attachRealtime(httpServer) {
       const claims = jwt.verify(token, env.JWT_SECRET);
       const access = await loadAccess(claims.sub);
       if (!access || access.tenantId !== claims.tenantId) return next(new Error('Usuario sin acceso'));
-      socket.data.auth = { tenantId: access.tenantId, sub: access.userId, scope: access.scope };
+      socket.data.auth = { tenantId: access.tenantId, sub: access.userId, scope: access.scope, role: access.role };
       next();
     } catch {
       next(new Error('Token inválido'));
@@ -49,13 +52,12 @@ export function attachRealtime(httpServer) {
   });
 
   io.on('connection', (socket) => {
-    const { tenantId, sub, scope } = socket.data.auth;
-    if (scope.all) {
-      socket.join(tenantRoom(tenantId));
-    } else {
-      socket.join(scopedRoom(tenantId));
-      for (const id of scope.integrationIds) socket.join(integrationRoom(tenantId, id));
-    }
+    const { tenantId, sub, scope, role } = socket.data.auth;
+    const rooms = scope.all
+      ? [tenantRoom(tenantId)]
+      : [scopedRoom(tenantId), ...scope.integrationIds.map((id) => integrationRoom(tenantId, id))];
+    socket.join(rooms);
+    if (ADMIN_ROLES.has(role)) socket.join(rooms.map(adminRoom));
     logger.debug({ tenantId, userId: sub, all: scope.all }, 'Agente conectado por WebSocket');
   });
 
@@ -68,15 +70,16 @@ export function attachRealtime(httpServer) {
     if (channel !== REALTIME_CHANNEL) return;
     try {
       const event = JSON.parse(raw);
+      const room = event.adminOnly ? adminRoom : (r) => r;
       // Un único emit por sala. Si se emitiera también a una sala por
       // conversación, el agente que la tiene abierta la recibiría dos veces.
-      io.to(tenantRoom(event.tenantId)).emit(event.type, event.payload);
+      io.to(room(tenantRoom(event.tenantId))).emit(event.type, event.payload);
 
       // Usuarios con alcance limitado: solo si el evento es de uno de sus números.
       let integrationId = event.integrationId;
       if (integrationId === undefined && event.conversationId) integrationId = await integrationOfConversation(event.conversationId);
-      if (integrationId) io.to(integrationRoom(event.tenantId, integrationId)).emit(event.type, event.payload);
-      else if (integrationId === undefined) io.to(scopedRoom(event.tenantId)).emit(event.type, event.payload); // sin número conocido (campañas, chat ya borrado)
+      if (integrationId) io.to(room(integrationRoom(event.tenantId, integrationId))).emit(event.type, event.payload);
+      else if (integrationId === undefined) io.to(room(scopedRoom(event.tenantId))).emit(event.type, event.payload); // sin número conocido (campañas, chat ya borrado)
       // integrationId === null (chat sin número): solo lo ve el superadmin.
     } catch (err) {
       logger.error({ err }, 'Evento de tiempo real ilegible');

@@ -49,7 +49,7 @@ export default function Analytics() {
   const [numberId, setNumberId] = useState('');
   const { search, navigate } = useRouter();
   const params = useMemo(() => new URLSearchParams(search), [search]);
-  const canFailures = hasRole(user, 'owner');
+  const canFailures = hasRole(user, 'admin'); // Fallas (IA): solo Administrador y SuperAdmin
   const [tab, setTabState] = useState(() => (params.get('tab') === 'fallas' && canFailures ? 'fallas' : 'resumen'));
   const falla = params.get('falla');
   // Enlace directo desde la bandeja: /analytics?tab=fallas&falla=<id>

@@ -142,7 +142,7 @@ export async function recordFailure({
 
     const bot = botId ? await prisma.botIntegration.findUnique({ where: { id: botId }, select: { name: true } }) : null;
     const payload = serializeFailureEvent({ ...event, group, bot });
-    await publishEvent({ tenantId, conversationId, integrationId, type: 'bot:failure', payload }).catch(() => {});
+    await publishEvent({ tenantId, conversationId, integrationId, type: 'bot:failure', payload, adminOnly: true }).catch(() => {});
 
     logger.warn({ tenantId, botId, source, code: codeStr, groupId: group.id, conversationId }, `Falla de chatbot: ${cleanTitle}`);
 
