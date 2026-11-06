@@ -4,6 +4,8 @@ import { useAuth, useToast, hasRole } from '../store.jsx';
 import { Badge, Button, Chips, Loading, Tabs, fmtDuration, fmtDateTime, numberLabel } from '../components/ui.jsx';
 import { LineArea, GroupedBars, HBars, Heatmap, StackedBar } from '../components/Charts.jsx';
 import { I } from '../components/Icons.jsx';
+import { FailuresTab } from '../components/Failures.jsx';
+import { useRouter } from '../router.jsx';
 
 /**
  * Analítica de negocio (BMC): pedidos y productos, clientes y satisfacción,
@@ -45,7 +47,14 @@ export default function Analytics() {
   const [days, setDays] = useState(30);
   const [numbers, setNumbers] = useState([]);
   const [numberId, setNumberId] = useState('');
-  const [tab, setTab] = useState('resumen');
+  const { search, navigate } = useRouter();
+  const params = useMemo(() => new URLSearchParams(search), [search]);
+  const canFailures = hasRole(user, 'owner');
+  const [tab, setTabState] = useState(() => (params.get('tab') === 'fallas' && canFailures ? 'fallas' : 'resumen'));
+  const falla = params.get('falla');
+  // Enlace directo desde la bandeja: /analytics?tab=fallas&falla=<id>
+  useEffect(() => { if (params.get('tab') === 'fallas' && canFailures) setTabState('fallas'); }, [params, canFailures]);
+  const setTab = (t) => { setTabState(t); if (search) navigate('/analytics', { replace: true }); };
   const [data, setData] = useState(null);
   const [meta, setMeta] = useState(null);
   const range = useMemo(() => { const to = new Date(); return { from: new Date(to.getTime() - days * 86400000).toISOString(), to: to.toISOString() }; }, [days]);
@@ -58,12 +67,12 @@ export default function Analytics() {
     get(`/api/analytics/meta?${qs}`).then(setMeta).catch(() => setMeta({ items: [], totals: null }));
   }, [qs, toast]);
 
-  const daily = useMemo(() => data?.sales.ordersByDay ?? [], [data]);
+  const daily = useMemo(() => data?.sales?.ordersByDay ?? [], [data]);
 
   return (
     <>
       <div className="row wrap between" style={{ gap: 10, marginBottom: 12 }}>
-        <div className="row wrap" style={{ gap: 8 }}>
+        {tab === 'fallas' ? <span /> : <div className="row wrap" style={{ gap: 8 }}>
           <Chips value={days} onChange={setDays} items={RANGES} />
           {numbers.length > 1 ? (
             <select className="select" value={numberId} onChange={(e) => setNumberId(e.target.value)}>
@@ -71,11 +80,11 @@ export default function Analytics() {
               {numbers.map((n) => <option key={n.id} value={n.id}>{numberLabel(n)}</option>)}
             </select>
           ) : null}
-        </div>
-        <Tabs value={tab} onChange={setTab} items={[{ value: 'resumen', label: 'Resumen' }, { value: 'ventas', label: 'Ventas y productos' }, { value: 'clientes', label: 'Clientes y satisfacción' }, { value: 'meta', label: 'Meta' }, { value: 'ia', label: 'Asistente IA' }]} />
+        </div>}
+        <Tabs value={tab} onChange={setTab} items={[{ value: 'resumen', label: 'Resumen' }, { value: 'ventas', label: 'Ventas y productos' }, { value: 'clientes', label: 'Clientes y satisfacción' }, { value: 'meta', label: 'Meta' }, { value: 'ia', label: 'Asistente IA' }, ...(canFailures ? [{ value: 'fallas', label: 'Fallas (IA)' }] : [])]} />
       </div>
 
-      {!data ? <Loading label="Calculando…" /> : (
+      {tab === 'fallas' ? <FailuresTab initialGroupId={falla} /> : !data ? <Loading label="Calculando…" /> : (
         <>
           {tab === 'resumen' ? <Resumen data={data} meta={meta} daily={daily} /> : null}
           {tab === 'ventas' ? <Ventas data={data} daily={daily} /> : null}

@@ -3,6 +3,7 @@ import { resumeIdleBots } from '../../services/conversations.js';
 import { runBillingCycle } from '../../billing/subscriptions.js';
 import { runInsightsBatch } from '../../analytics/insights.js';
 import { syncAllCatalogs } from '../../agent/catalogSync.js';
+import { purgeOldFailures } from '../../services/failures.js';
 
 /**
  * Tareas periódicas del worker (cada minuto).
@@ -11,6 +12,11 @@ import { syncAllCatalogs } from '../../agent/catalogSync.js';
  *  · billing-cycle (cada hora): fin de pruebas, renovaciones, reintentos y suspensiones (Wompi).
  */
 export default async function processMaintenance(job) {
+  if (job.name === 'failures-cleanup') {
+    const r = await purgeOldFailures(60);
+    if (r.events || r.groups) logger.info(r, 'Fallas de más de 60 días borradas');
+    return r;
+  }
   if (job.name === 'catalog-sync') {
     const r = await syncAllCatalogs();
     if (r.synced || r.failed) logger.info(r, 'Catálogos de Meta sincronizados');

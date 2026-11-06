@@ -138,6 +138,7 @@ model Tenant {
   @@map("tenants")
   agentOrders   AgentOrder[]
   agentTraces   AgentTrace[]
+  failureGroups FailureGroup[]
 }
 
 // ---------------------------------------------------------------------------
@@ -279,6 +280,7 @@ model BotIntegration {
   knowledge       KnowledgeSource[]
   agentOrders     AgentOrder[]
   agentTraces     AgentTrace[]
+  failureGroups   FailureGroup[]
 
   @@index([tenantId, channel, active])
   @@map("bot_integrations")
@@ -839,4 +841,63 @@ model AgentTrace {
   @@index([conversationId, createdAt])
   @@index([tenantId, botId, createdAt])
   @@map("agent_traces")
+}
+
+// ---------------------------------------------------------------------------
+// Fallas de los chatbots (v3.4): lo que antes solo se veía en el log de Railway.
+// FailureEvent = cada ocurrencia (con el log y el mensaje que no salió).
+// FailureGroup = la misma falla repetida (misma huella), con su análisis de IA.
+// ---------------------------------------------------------------------------
+model FailureGroup {
+  id            String    @id @default(uuid())
+  tenantId      String    @map("tenant_id")
+  botId         String?   @map("bot_id")
+  integrationId String?   @map("integration_id")
+  fingerprint   String
+  source        String                               // bot | send | send_rejected | gateway | agent
+  severity      String    @default("error")          // error | warning
+  code          String?
+  title         String
+  count         Int       @default(0)
+  firstSeenAt   DateTime  @default(now()) @map("first_seen_at")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at")
+  status        String    @default("open")           // open | resolved | ignored
+  resolvedAt    DateTime? @map("resolved_at")
+  analysis      Json?
+  analyzedAt    DateTime? @map("analyzed_at")
+  analyzedCount Int?      @map("analyzed_count")     // ocurrencias que había al analizar
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bot    BotIntegration? @relation(fields: [botId], references: [id], onDelete: SetNull)
+  events FailureEvent[]
+
+  @@unique([tenantId, fingerprint])
+  @@index([tenantId, lastSeenAt])
+  @@index([tenantId, status])
+  @@map("failure_groups")
+}
+
+model FailureEvent {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  groupId        String   @map("group_id")
+  botId          String?  @map("bot_id")
+  integrationId  String?  @map("integration_id")
+  conversationId String?  @map("conversation_id")
+  messageId      String?  @map("message_id")
+  source         String
+  severity       String   @default("error")
+  code           String?
+  title          String
+  detail         String?                              // log / stack / respuesta de Meta
+  context        Json?                                // qué estaba haciendo el bot
+  pendingMessage Json?    @map("pending_message")     // el mensaje que se debía enviar
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  group FailureGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([groupId, createdAt])
+  @@map("failure_events")
 }

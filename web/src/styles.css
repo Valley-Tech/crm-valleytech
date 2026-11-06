@@ -548,3 +548,28 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .trace-item { border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; background: var(--rule); font-size: 0.86rem; }
 .trace-item .tools { margin-top: 4px; }
 .trace-item .tools code { font-size: 0.78rem; }
+
+/* ---------- v3.4 · Fallas de los chatbots ---------- */
+.failure-card { align-self: center; width: min(620px, 94%); border: 1px solid var(--crit); border-left-width: 4px; background: var(--crit-soft); color: var(--ink); border-radius: 10px; padding: 10px 12px; margin: 4px 0; font-size: 0.86rem; }
+.failure-card.warn { border-color: var(--warn); background: var(--warn-soft); }
+.failure-head { display: flex; gap: 10px; align-items: flex-start; }
+.failure-icon { font-size: 1.05rem; line-height: 1.3; }
+.failure-kicker { font-size: 0.72rem; font-weight: 600; color: var(--crit); text-transform: uppercase; letter-spacing: 0.03em; }
+.failure-card.warn .failure-kicker { color: var(--warn); }
+.failure-title { font-weight: 600; word-break: break-word; }
+.failure-pending { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: var(--surface); border: 1px dashed var(--rule); white-space: pre-wrap; word-break: break-word; }
+.failure-ctx { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; color: var(--ink-soft); }
+.failure-ctx span { word-break: break-word; }
+.failure-log pre, .failure-occ pre, .failure-code { margin: 6px 0 0; max-height: 260px; overflow: auto; padding: 8px 10px; border-radius: 6px; background: var(--surface); border: 1px solid var(--rule); font: 0.74rem/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.linklike { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font-family: inherit; }
+.failure-list { display: flex; flex-direction: column; gap: 6px; }
+.failure-row { display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%; padding: 10px 12px; border: 1px solid var(--rule); border-left: 4px solid var(--crit); border-radius: 8px; background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
+.failure-row:hover { background: var(--crit-soft); }
+.failure-row.on { outline: 2px solid var(--accent); outline-offset: -1px; }
+.failure-row-title { font-size: 0.92rem; word-break: break-word; }
+.failure-detail h4 { margin: 0 0 4px; font-size: 0.84rem; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.03em; }
+.failure-detail p { margin: 0; }
+.failure-ai { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--rule); background: var(--sunk, var(--surface)); }
+.failure-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.failure-occ { padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; }
+.failure-occ details summary { cursor: pointer; color: var(--ink-soft); margin-top: 4px; }

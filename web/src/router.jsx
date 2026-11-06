@@ -4,31 +4,35 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
  * Enrutador mínimo sobre history.pushState. Suficiente para un panel de
  * administración y una dependencia menos que mantener.
  */
-const RouterContext = createContext({ path: '/', navigate: () => {} });
+const RouterContext = createContext({ path: '/', search: '', navigate: () => {} });
 
 export function RouterProvider({ children }) {
   const [path, setPath] = useState(() => window.location.pathname);
+  const [search, setSearch] = useState(() => window.location.search);
 
   useEffect(() => {
-    const onPop = () => setPath(window.location.pathname);
+    const onPop = () => { setPath(window.location.pathname); setSearch(window.location.search); };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   const navigate = useCallback((to, { replace = false } = {}) => {
-    if (to === window.location.pathname) return;
+    if (to === window.location.pathname + window.location.search) return;
     window.history[replace ? 'replaceState' : 'pushState']({}, '', to);
-    setPath(to);
+    // La ruta (path) va sin "?…": así /analytics?tab=fallas sigue coincidiendo con /analytics.
+    setPath(window.location.pathname);
+    setSearch(window.location.search);
   }, []);
 
-  return <RouterContext.Provider value={{ path, navigate }}>{children}</RouterContext.Provider>;
+  return <RouterContext.Provider value={{ path, search, navigate }}>{children}</RouterContext.Provider>;
 }
 
 export const useRouter = () => useContext(RouterContext);
 
 export function Link({ to, className = '', activeClassName = 'active', exact = false, children, ...rest }) {
   const { path, navigate } = useRouter();
-  const isActive = exact ? path === to : path === to || path.startsWith(to + '/');
+  const base = String(to).split('?')[0];
+  const isActive = exact ? path === base : path === base || path.startsWith(base + '/');
   return (
     <a
       href={to}

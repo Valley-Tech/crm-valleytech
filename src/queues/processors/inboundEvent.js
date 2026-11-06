@@ -1,3 +1,4 @@
+import { recordFailure } from '../../services/failures.js';
 import prisma from '../../lib/prisma.js';
 import logger from '../../lib/logger.js';
 import { mediaQueue } from '../index.js';
@@ -140,6 +141,22 @@ async function handleStatuses(integration, statuses) {
 
         // Si el mensaje pertenece a una campaña, el destinatario avanza con él.
         await syncRecipientFromMessage(message);
+
+        // Meta aceptó el mensaje del chatbot pero después no lo pudo entregar.
+        if (status.status === 'failed' && message.source === 'bot') {
+          await recordFailure({
+            tenantId: message.tenantId,
+            conversationId: message.conversationId,
+            messageId: message.id,
+            source: 'send',
+            severity: metaError?.code === 131047 ? 'warning' : 'error',
+            code: metaError?.code ?? 'entrega_fallida',
+            title: message.errorMessage ?? 'Meta no pudo entregar el mensaje del chatbot',
+            detail: metaError ? `Respuesta de Meta (webhook de estado): ${JSON.stringify(metaError)}` : null,
+            context: { type: message.type, etapa: 'entrega al cliente (webhook de estado)' },
+            pendingMessage: message.content,
+          });
+        }
 
         // Meta factura por plantilla enviada: se contabiliza al confirmarse.
         if (status.status === 'sent' && status.pricing?.category) {

@@ -8,6 +8,7 @@ import { MessageBubble } from '../components/MessageBubble.jsx';
 import { TemplatePicker } from '../components/TemplatePicker.jsx';
 import AgentTracesModal from '../components/AgentTraces.jsx';
 import { I } from '../components/Icons.jsx';
+import { FailureCard } from '../components/Failures.jsx';
 
 const FILTERS = [
   { value: 'all', label: 'Todas' },
@@ -51,6 +52,7 @@ export default function Inbox({ params }) {
   const [messages, setMessages] = useState([]);
   const [loadingThread, setLoadingThread] = useState(false);
   const [notes, setNotes] = useState([]);
+  const [failures, setFailures] = useState([]); // v3.4: fallas del chatbot en esta conversación
   const [users, setUsers] = useState([]);
   const [quickReplies, setQuickReplies] = useState([]);
   const [showPanel, setShowPanel] = useState(true);   // escritorio: tercera columna
@@ -109,6 +111,9 @@ export default function Inbox({ params }) {
       setCurrent(conv);
       setMessages(msgs.items);
       setNotes(nts.items);
+      setFailures([]);
+      // Fallas del chatbot (log + mensaje que no salió). No bloquea el hilo si falla.
+      get(`/api/conversations/${id}/failures`).then((f) => setFailures(f.items ?? [])).catch(() => {});
       if (conv.unreadCount > 0) {
         post(`/api/conversations/${id}/read`).then(() => {
           setList((s) => ({ ...s, items: s.items.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)) }));
@@ -125,7 +130,7 @@ export default function Inbox({ params }) {
   useEffect(() => {
     setPanelMobile(false);
     if (conversationId) loadThread(conversationId);
-    else { setCurrent(null); setMessages([]); setNotes([]); }
+    else { setCurrent(null); setMessages([]); setNotes([]); setFailures([]); }
   }, [conversationId, loadThread]);
 
   /* ---------------- tiempo real ---------------- */
@@ -154,15 +159,22 @@ export default function Inbox({ params }) {
       if (payload.id === conversationId) navigate('/inbox', { replace: true });
     };
     const onCleared = (payload) => {
-      if (payload.id === conversationId) setMessages([]);
+      if (payload.id === conversationId) { setMessages([]); setFailures([]); }
       refreshList();
+    };
+    const onFailure = (f) => {
+      if (f.conversationId && f.conversationId === conversationId) {
+        setFailures((prev) => (prev.some((x) => x.id === f.id) ? prev : [...prev, f]));
+      }
     };
     socket.on('message:created', onCreated);
     socket.on('message:status', onStatus);
     socket.on('conversation:updated', onConv);
     socket.on('conversation:deleted', onDeleted);
     socket.on('conversation:cleared', onCleared);
+    socket.on('bot:failure', onFailure);
     return () => {
+      socket.off('bot:failure', onFailure);
       clearTimeout(timer);
       socket.off('message:created', onCreated);
       socket.off('message:status', onStatus);
@@ -312,6 +324,7 @@ export default function Inbox({ params }) {
           <Thread
             conversation={current}
             messages={messages}
+            failures={failures}
             onBack={() => navigate('/inbox')}
             onTogglePanel={() => (isMobile ? setPanelMobile(true) : setShowPanel((v) => !v))}
             onToggleBot={toggleBot}
@@ -435,7 +448,7 @@ function ConversationRow({ conversation: c, active, selectMode, selected, canWri
 }
 
 /* ========================================================================== */
-function Thread({ conversation: c, messages, onBack, onTogglePanel, onToggleBot, onClear, onDelete, hasBots, quickReplies, onSent, onUpdate, isMobile }) {
+function Thread({ conversation: c, messages, failures = [], onBack, onTogglePanel, onToggleBot, onClear, onDelete, hasBots, quickReplies, onSent, onUpdate, isMobile }) {
   const { user } = useAuth();
   const toast = useToast();
   const [draft, setDraft] = useState('');
@@ -452,18 +465,25 @@ function Thread({ conversation: c, messages, onBack, onTogglePanel, onToggleBot,
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, c.id]);
+  }, [messages, failures.length, c.id]);
 
+  // Mensajes y fallas del chatbot en una sola línea de tiempo. Solo se muestran
+  // las fallas desde el mensaje más antiguo cargado (si no, quedarían arriba del todo).
   const grouped = useMemo(() => {
+    const oldest = messages.length ? new Date(messages[0].createdAt).getTime() : 0;
+    const items = [
+      ...messages.map((m) => ({ at: new Date(m.createdAt).getTime(), message: m, key: m.id })),
+      ...failures.filter((f) => new Date(f.createdAt).getTime() >= oldest).map((f) => ({ at: new Date(f.createdAt).getTime(), failure: f, key: `f-${f.id}` })),
+    ].sort((a, b) => a.at - b.at);
     const out = [];
     let lastDay = null;
-    for (const m of messages) {
-      const day = dayKey(m.createdAt);
+    for (const it of items) {
+      const day = dayKey(it.at);
       if (day !== lastDay) { out.push({ sep: day, key: `sep-${day}` }); lastDay = day; }
-      out.push({ message: m, key: m.id });
+      out.push(it);
     }
     return out;
-  }, [messages]);
+  }, [messages, failures]);
 
   const pickerMatches = useMemo(() => {
     if (!draft.startsWith('/')) return [];
@@ -597,7 +617,7 @@ function Thread({ conversation: c, messages, onBack, onTogglePanel, onToggleBot,
       ) : null}
 
       <div className="messages" ref={scrollRef}>
-        {grouped.map((g) => (g.sep ? <div key={g.key} className="day-sep">{g.sep}</div> : <MessageBubble key={g.key} message={g.message} />))}
+        {grouped.map((g) => (g.sep ? <div key={g.key} className="day-sep">{g.sep}</div> : g.failure ? <FailureCard key={g.key} failure={g.failure} /> : <MessageBubble key={g.key} message={g.message} />))}
         {messages.length === 0 ? <Empty title="Sin mensajes todavía" /> : null}
       </div>
 

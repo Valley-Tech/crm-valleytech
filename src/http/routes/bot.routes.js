@@ -14,6 +14,8 @@ import { answer, conversationHistory, historyFromMessages, aiReadiness, READINES
 import { searchProducts, productsText } from '../../ai/products.js';
 import env from '../../config/env.js';
 import { contactForId, findContactForId, rememberConversationBsuid, isBsuid } from '../../whatsapp/identity.js';
+import { recordFailure } from '../../services/failures.js';
+import { ZodError } from 'zod';
 import {
   findOrCreateConversation,
   findOpenConversation,
@@ -96,15 +98,61 @@ async function conversationForBot(bot, { conversationId, to, phoneNumberId }) {
   return isBsuid(to) ? rememberConversationBsuid(conversation, to) : conversation;
 }
 
+/** Valida el cuerpo y ubica la conversación de un envío del bot. */
+async function resolveSendTarget(req) {
+  const { conversationId, to, phoneNumberId } = messageSchema.parse(req.body);
+  if (!conversationId && !to) throw badRequest('Indica conversationId o to');
+  return conversationForBot(req.bot, { conversationId, to, phoneNumberId });
+}
+
+/**
+ * Si el CRM rechaza un mensaje del bot (datos inválidos, conversación inexistente,
+ * ventana de 24 h cerrada…), queda registrado como falla con el mensaje que el bot
+ * quería enviar. "bot_paused" no es una falla: es el traspaso a humano funcionando.
+ */
+async function recordRejectedSend(req, err, conversationId) {
+  const status = err instanceof ZodError ? 400 : err.status ?? 500;
+  const code = err instanceof ZodError ? 'validation_error' : err.code ?? 'internal_error';
+  if (code === 'bot_paused') return;
+  if (!conversationId && typeof req.body?.to === 'string') {
+    try {
+      const contact = await findContactForId({ tenantId: req.bot.tenantId, channel: req.bot.channel, id: req.body.to });
+      const integrationId = await integrationForBot(req.bot, req.body.phoneNumberId);
+      const conv = contact ? await findOpenConversation({ tenantId: req.bot.tenantId, contactId: contact.id, channel: req.bot.channel, integrationId }) : null;
+      conversationId = conv?.id ?? null;
+    } catch { /* sin conversación: la falla queda igual en Analítica → Fallas */ }
+  }
+  const { botState, ...pending } = req.body ?? {};
+  const detail = err instanceof ZodError
+    ? err.issues.map((i) => `${i.path.join('.') || '(cuerpo)'}: ${i.message}`).join('\n')
+    : `${status} ${code}: ${err.message}${err.details ? `\n${JSON.stringify(err.details)}` : ''}`;
+  await recordFailure({
+    tenantId: req.bot.tenantId,
+    botId: req.bot.id,
+    conversationId: conversationId ?? null,
+    source: 'send_rejected',
+    severity: status === 422 ? 'warning' : 'error',
+    code,
+    title: err instanceof ZodError ? `El CRM rechazó el mensaje del chatbot: datos inválidos (${err.issues[0]?.path.join('.') || 'cuerpo'})` : `El CRM rechazó el mensaje del chatbot: ${err.message}`,
+    detail,
+    context: { endpoint: 'POST /api/v1/bot/messages', status, to: req.body?.to ?? null },
+    pendingMessage: pending,
+  });
+}
+
 router.post(
   '/messages',
   asyncHandler(async (req, res) => {
-    const { conversationId, to, botState, phoneNumberId, ...message } = messageSchema.parse(req.body);
+    let conversation;
+    try {
+      conversation = await resolveSendTarget(req);
+    } catch (err) {
+      const maybeId = typeof req.body?.conversationId === 'string' && /^[0-9a-f-]{36}$/i.test(req.body.conversationId) ? req.body.conversationId : null;
+      await recordRejectedSend(req, err, maybeId);
+      throw err;
+    }
+    const { botState, phoneNumberId, conversationId: _c, to: _t, ...message } = messageSchema.parse(req.body);
     const { tenantId } = req.bot;
-
-    if (!conversationId && !to) throw badRequest('Indica conversationId o to');
-
-    const conversation = await conversationForBot(req.bot, { conversationId, to, phoneNumberId });
 
     // La regla que hace que el traspaso a humano funcione de verdad
     // (si la pausa ya caducó por inactividad, se levanta aquí mismo).
@@ -116,12 +164,18 @@ router.post(
       );
     }
 
-    const created = await sendOutbound({
-      tenantId,
-      conversationId: conversation.id,
-      message,
-      source: 'bot',
-    });
+    let created;
+    try {
+      created = await sendOutbound({
+        tenantId,
+        conversationId: conversation.id,
+        message,
+        source: 'bot',
+      });
+    } catch (err) {
+      await recordRejectedSend(req, err, conversation.id);
+      throw err;
+    }
 
     // El bot puede guardar su propio estado en el CRM en la misma llamada:
     // así deja de depender de variables en memoria que mueren en cada deploy.
@@ -440,6 +494,85 @@ router.post(
       fallback: Boolean(result.fallback),
       ms: result.ms,
     });
+  })
+);
+
+/**
+ * El chatbot reporta una falla de su propio código (excepción, error de Meta en
+ * modo espejo, Flow que no se pudo descifrar…). Lo que antes solo quedaba en el
+ * log de Railway aparece en la bandeja (en la conversación del cliente) y en
+ * Analítica → Fallas, con análisis de IA.
+ *
+ *   POST /api/v1/bot/errors
+ *   { message, name?, stack?, level?: 'error'|'warning', code?, to?, conversationId?, phoneNumberId?,
+ *     waMessageId?, event?, step?, context?, pendingMessage?, codeFrame? }
+ */
+const errorSchema = z.object({
+  message: z.string().trim().min(1).max(2000),
+  name: z.string().max(120).optional(),
+  stack: z.string().max(12000).optional(),
+  level: z.enum(['error', 'warning']).default('error'),
+  code: z.union([z.string().max(80), z.number()]).optional(),
+  to: z.string().max(140).optional(),
+  conversationId: z.string().uuid().optional(),
+  phoneNumberId: z.string().max(40).optional(),
+  waMessageId: z.string().max(200).optional(),
+  event: z.string().max(120).optional(),
+  step: z.string().max(200).optional(),
+  context: z.record(z.any()).optional(),
+  pendingMessage: z.any().optional(),
+  codeFrame: z.string().max(4000).optional(),
+});
+
+// Freno por bot: un bucle de errores no puede llenar la base de datos.
+const errorBudget = new Map();
+function withinBudget(botId) {
+  const now = Date.now();
+  const b = errorBudget.get(botId) ?? { start: now, n: 0 };
+  if (now - b.start > 60_000) { b.start = now; b.n = 0; }
+  b.n += 1;
+  errorBudget.set(botId, b);
+  return b.n <= 60;
+}
+
+router.post(
+  '/errors',
+  asyncHandler(async (req, res) => {
+    const input = errorSchema.parse(req.body);
+    if (!withinBudget(req.bot.id)) return res.status(429).json({ error: { code: 'too_many_errors', message: 'Demasiadas fallas reportadas en un minuto; se ignoran hasta el próximo minuto.' } });
+    const { tenantId, channel } = req.bot;
+
+    // Conversación del cliente (sin crear nada): por id, por wamid del mensaje o por su número/BSUID.
+    let conversationId = null;
+    if (input.conversationId) {
+      const c = await prisma.conversation.findFirst({ where: { id: input.conversationId, tenantId }, select: { id: true } });
+      conversationId = c?.id ?? null;
+    }
+    if (!conversationId && input.waMessageId) {
+      const m = await prisma.message.findFirst({ where: { waMessageId: input.waMessageId, tenantId }, select: { conversationId: true } });
+      conversationId = m?.conversationId ?? null;
+    }
+    if (!conversationId && input.to) {
+      const integrationId = await integrationForBot(req.bot, input.phoneNumberId);
+      const contact = await findContactForId({ tenantId, channel, id: input.to });
+      const conv = contact ? await findOpenConversation({ tenantId, contactId: contact.id, channel, integrationId }) : null;
+      conversationId = conv?.id ?? null;
+    }
+
+    const detail = [input.stack || `${input.name ?? 'Error'}: ${input.message}`, input.codeFrame ? `\n--- Código alrededor del error ---\n${input.codeFrame}` : ''].join('');
+    const result = await recordFailure({
+      tenantId,
+      botId: req.bot.id,
+      conversationId,
+      source: 'bot',
+      severity: input.level,
+      code: input.code ?? input.name ?? null,
+      title: input.name && !input.message.startsWith(input.name) ? `${input.name}: ${input.message}` : input.message,
+      detail,
+      context: { ...(input.context ?? {}), ...(input.event ? { event: input.event } : {}), ...(input.step ? { step: input.step } : {}), ...(input.to ? { to: input.to } : {}) },
+      pendingMessage: input.pendingMessage ?? null,
+    });
+    res.status(202).json({ ok: Boolean(result), groupId: result?.group.id ?? null, eventId: result?.event.id ?? null, conversationId });
   })
 );
 

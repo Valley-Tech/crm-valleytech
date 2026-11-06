@@ -16,6 +16,7 @@ import billingRoutes from './billing.routes.js';
 import demoRoutes from './demo.routes.js';
 import analyticsRoutes from './analytics.routes.js';
 import agentRoutes from './agent.routes.js';
+import failuresRoutes from './failures.routes.js';
 
 const router = Router();
 
@@ -41,6 +42,8 @@ router.use('/api', usersRoutes);
 router.use('/api', billingRoutes);
 router.use('/api', demoRoutes);
 router.use('/api', analyticsRoutes);
+// Fallas de los chatbots (v3.4): bandeja + Analítica → Fallas.
+router.use('/api', failuresRoutes);
 // Motor nativo / Agente IA (v3.2): su gate de /bots es el mismo que el de conocimiento.
 router.use('/api', agentRoutes);
 // Antes del router de administración: este exige superadmin a todo lo que pase por él.

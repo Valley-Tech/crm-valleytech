@@ -4,6 +4,7 @@ import { sendOutbound } from '../services/messaging.js';
 import { pauseBot } from '../services/conversations.js';
 import { publishEvent } from '../realtime/events.js';
 import { notifyTeam } from '../billing/emails.js';
+import { recordFailure } from '../services/failures.js';
 import { markAsRead } from '../whatsapp/messages.js';
 import { metaCredentials } from '../whatsapp/credentials.js';
 import { resolveProvider, runAgentLoop, logProvider, otherProvider } from './llm.js';
@@ -89,6 +90,13 @@ export async function handleAgentInbound({ tenantId, integration, bot, conversat
     if (ctx.startCheckout && ctx.order) await startCheckout(ctx, ctx.order);
   } catch (err) {
     logger.error({ err: err.message, stack: err.stack, botId: bot.id }, 'Agente: error atendiendo el mensaje');
+    if (!dryRun) {
+      recordFailure({
+        tenantId, botId: bot.id, conversationId: conversation.id, messageId: message?.id ?? null,
+        source: 'agent', code: err.name ?? 'Error', title: `${err.name ?? 'Error'}: ${err.message}`, detail: err.stack ?? err.message,
+        context: { entrada: (ctx.text || `[${message?.type ?? incoming?.type ?? '?'}]`).slice(0, 300), paso: ctx.kind, decision: ctx.decision ?? null },
+      }).catch(() => {});
+    }
     ctx.kind = 'error';
     ctx.decision = `error: ${err.message}`;
     ctx.replies = [M.buttons('Ups, algo falló de mi lado 🙈. ¿Quieres que te atienda una persona?', [{ id: 'menu:human', title: 'Sí, un asesor' }, { id: 'menu:catalog', title: 'Ver catálogo' }])];
@@ -102,6 +110,12 @@ export async function handleAgentInbound({ tenantId, integration, bot, conversat
         sent.push(m.id);
       } catch (err) {
         logger.warn({ err: err.message, type: msg.type }, 'Agente: no se pudo enviar una respuesta');
+        if (err.code !== 'bot_paused') {
+          recordFailure({
+            tenantId, botId: bot.id, conversationId: conversation.id, source: 'send_rejected', code: err.code ?? err.name ?? 'Error',
+            title: `El motor nativo no pudo enviar una respuesta: ${err.message}`, detail: err.stack ?? err.message, pendingMessage: msg,
+          }).catch(() => {});
+        }
       }
     }
     const agentState = ctx.nextState ?? ctx.state;

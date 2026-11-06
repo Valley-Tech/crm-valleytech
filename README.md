@@ -231,6 +231,7 @@ Otros endpoints para el bot:
 - `POST /api/v1/bot/conversations/:id/handoff` — escalar a un humano
 - `PATCH /api/v1/bot/conversations/:id/state` — guardar el estado conversacional
 - `GET /api/v1/bot/conversations/:id` — leer estado y ventana de 24 h
+- `POST /api/v1/bot/errors` — **reportar una falla del bot** (v3.4): `{ message, name, stack, to | conversationId | waMessageId, step, context, pendingMessage, codeFrame }`. Aparece en la bandeja (en el chat del cliente) y en **Analítica → Fallas (IA)**. Máx. 60 por minuto por bot. El módulo listo para pegar es `examples/reportarFallas.js`.
 
 En `examples/bot-adapter.js` tienes el adaptador listo para pegar en tus bots.
 
@@ -294,6 +295,8 @@ Todo bajo `/api` exige `Authorization: Bearer <token>` salvo el login.
 | GET/POST/PATCH/DELETE | `/api/bots` · `/api/bots/:id/ai` | superadmin |
 | GET/POST/PATCH/DELETE | `/api/users` · `/api/users/options` | admin (sus números) / superadmin (todos) |
 | GET | `/api/usage/summary` | superadmin |
+| GET | `/api/conversations/:id/failures` | cualquiera (fallas del chatbot en ese chat) |
+| GET/POST/PATCH | `/api/failures/summary` · `/groups` · `/groups/:id` · `/groups/:id/analyze` | dueño (sus números) |
 
 Roles, de menor a mayor: `viewer` (Lector) → `agent` (Agente) → `owner` (Dueño de chatbot) → `admin` (Administrador: además gestiona usuarios) → `superadmin` (dueño del CRM: ve y configura todo).
 

@@ -11,6 +11,7 @@ import { syncRecipientFromMessage } from '../../services/campaigns.js';
 import { metaCredentials } from '../../whatsapp/credentials.js';
 import { describeMetaError } from '../../lib/metaErrors.js';
 import { addressOf } from '../../whatsapp/identity.js';
+import { recordFailure } from '../../services/failures.js';
 
 async function markFailed(message, { code, reason }) {
   // Con código de Meta se guarda la explicación en español; sin código, el motivo tal cual.
@@ -33,6 +34,22 @@ async function markFailed(message, { code, reason }) {
   });
 
   await syncRecipientFromMessage(updated);
+
+  // Mensajes del chatbot (externo o nativo) que no salieron: falla visible en el CRM.
+  if (message.source === 'bot') {
+    await recordFailure({
+      tenantId: message.tenantId,
+      conversationId: message.conversationId,
+      messageId: message.id,
+      source: 'send',
+      severity: code === 131047 ? 'warning' : 'error',
+      code: code ?? 'envio_fallido',
+      title: explained ?? 'No se pudo enviar el mensaje del chatbot',
+      detail: reason && reason !== explained ? `Respuesta de Meta: ${reason}` : null,
+      context: { type: message.type, etapa: 'envío a Meta' },
+      pendingMessage: message.content,
+    });
+  }
   return updated;
 }
 
