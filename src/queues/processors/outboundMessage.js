@@ -1,7 +1,7 @@
 import { DelayedError } from 'bullmq';
 import prisma from '../../lib/prisma.js';
 import logger from '../../lib/logger.js';
-import { sendMessage } from '../../whatsapp/messages.js';
+import { sendMessage, carouselToProductList } from '../../whatsapp/messages.js';
 import { MetaApiError } from '../../whatsapp/graph.js';
 import { resolveIntegration } from '../../services/conversations.js';
 import { rankOf } from '../../services/messaging.js';
@@ -124,16 +124,35 @@ export default async function processOutboundMessage(job, token) {
   try {
     const accessToken = metaCredentials(integration);
 
-    const { waMessageId } = await sendMessage({
-      phoneNumberId: integration.phoneNumberId,
-      accessToken,
-      address,
-      message: message.content,
-    });
+    let content = message.content;
+    let waMessageId;
+    try {
+      ({ waMessageId } = await sendMessage({ phoneNumberId: integration.phoneNumberId, accessToken, address, message: content }));
+    } catch (err) {
+      // v3.4.4: si Meta rechaza el carrusel de productos (versión de WhatsApp del cliente, producto
+      // que no admite tarjeta…), se manda la misma selección como lista de productos con carrito.
+      const fallback = err instanceof MetaApiError && !err.isWindowClosed && !err.isAuthError ? carouselToProductList(content) : null;
+      if (!fallback) throw err;
+      logger.warn({ messageId: message.id, code: err.code, err: err.message }, 'Carrusel rechazado por Meta: se envía como lista de productos');
+      ({ waMessageId } = await sendMessage({ phoneNumberId: integration.phoneNumberId, accessToken, address, message: fallback }));
+      content = { ...fallback, carruselOriginal: true };
+      await recordFailure({
+        tenantId: message.tenantId,
+        conversationId: message.conversationId,
+        messageId: message.id,
+        source: 'send',
+        severity: 'warning',
+        code: err.code ?? 'carrusel_rechazado',
+        title: `Meta rechazó el carrusel de productos (${err.message}); se envió como lista de productos`,
+        detail: `Respuesta de Meta: ${err.message}`,
+        context: { type: 'interactive', etapa: 'envío a Meta (carrusel → lista)' },
+        pendingMessage: message.content,
+      });
+    }
 
     const sentMessage = await prisma.message.update({
       where: { id: message.id },
-      data: { status: 'sent', statusRank: rankOf('sent'), waMessageId },
+      data: { status: 'sent', statusRank: rankOf('sent'), waMessageId, ...(content !== message.content ? { content } : {}) },
     });
     await syncRecipientFromMessage(sentMessage);
 

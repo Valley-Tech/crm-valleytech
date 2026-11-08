@@ -1,5 +1,22 @@
 # CRM ValleyTech v3.4: fallas de los chatbots, visibles en el CRM y analizadas con IA
 
+## v3.4.4 (2026-11-08): carrusel de productos (error #131009)
+- **Síntoma:** el carrusel de productos de BlackStationBot ("Quiero 3 salchipapas") llegaba a Meta y volvía con **#131009 "Parameter value is not valid"**.
+- **Versión de la API:** los carruseles (`interactive.type = carousel`) salen ahora con la Graph API **v26.0** (`META_CAROUSEL_API_VERSION`), la versión con la que Meta documenta este mensaje. El resto sigue con `META_API_VERSION` (v23.0).
+- **Respaldo automático:** si Meta rechaza el carrusel, el CRM manda en ese mismo momento la misma selección como **lista de productos con carrito** (`product_list`). El cliente siempre recibe los platos. Queda un **aviso** en Fallas (IA) con el código de Meta.
+- **Bandeja:** los mensajes de productos muestran "🛍️ Carrusel · N productos", "🛍️ Ver producto" o "🛒 N productos".
+- **Archivos:**
+  - `src/config/env.js`
+  - `src/whatsapp/graph.js` (`apiVersion` opcional)
+  - `src/whatsapp/messages.js` (`carouselToProductList`)
+  - `src/queues/processors/outboundMessage.js`
+  - `web/src/components/MessageBubble.jsx`
+- Sin migración. Redeploy de **web y worker**. Opcional: `META_CAROUSEL_API_VERSION` en Railway.
+- **Pruebas:**
+  - Carrusel rechazado (#131009) → sale como lista, el mensaje queda "enviado" con su contenido nuevo y el aviso se registra.
+  - Carrusel aceptado → sale con v26.0.
+  - Los demás mensajes siguen con v23.0.
+
 ## v3.4.1 (2026-11-06): Fallas solo para Administrador y SuperAdmin
 - **Analítica → Fallas (IA)** ya no aparece para Dueño, Agente ni Lector. Los clientes del SaaS se registran como Dueño, así que no ven fallas técnicas.
 - **Tarjetas de falla en la Bandeja:** también solo para Administrador y SuperAdmin.

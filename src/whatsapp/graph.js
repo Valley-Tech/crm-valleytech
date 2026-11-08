@@ -66,9 +66,9 @@ function normalize(error) {
  * A diferencia del sendToWhatsApp original, nunca devuelve undefined en
  * silencio: o devuelve el cuerpo de la respuesta, o lanza un MetaApiError.
  */
-export async function graphRequest({ method = 'GET', path, accessToken, data, params = {}, timeout = 20000 }) {
+export async function graphRequest({ method = 'GET', path, accessToken, data, params = {}, timeout = 20000, apiVersion = null }) {
   const credentials = resolveCredentials(accessToken);
-  const url = `${env.META_GRAPH_URL}/${env.META_API_VERSION}/${path}`;
+  const url = `${env.META_GRAPH_URL}/${apiVersion || env.META_API_VERSION}/${path}`;
 
   // appsecret_proof solo tiene sentido con el secreto de la app dueña del token.
   // appSecret === null significa "no mandar prueba" (token de una app que no la exige).

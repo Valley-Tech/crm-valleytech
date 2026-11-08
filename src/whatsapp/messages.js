@@ -1,4 +1,5 @@
 import { graphRequest } from './graph.js';
+import env from '../config/env.js';
 
 /**
  * Construye el payload de la Cloud API a partir del formato interno del CRM.
@@ -59,9 +60,38 @@ export async function sendMessage({ phoneNumberId, accessToken, to, recipient, a
     path: `${phoneNumberId}/messages`,
     accessToken,
     data: payload,
+    // v3.4.4: el carrusel de productos sale con una versión reciente de la Graph API.
+    apiVersion: isCarousel(message) ? env.META_CAROUSEL_API_VERSION : null,
   });
 
   return { waMessageId: data?.messages?.[0]?.id ?? null, raw: data, payload };
+}
+
+const isCarousel = (message) => message?.type === 'interactive' && message.interactive?.type === 'carousel';
+
+/**
+ * Respaldo del carrusel de productos: la misma selección como lista de productos con
+ * carrito (product_list), que funciona en todas las versiones de la API y de WhatsApp.
+ * Devuelve null si el mensaje no es un carrusel de productos.
+ */
+export function carouselToProductList(message) {
+  if (!isCarousel(message)) return null;
+  const cards = message.interactive.action?.cards ?? [];
+  const products = cards.filter((c) => c?.type === 'product' && c.action?.product_retailer_id);
+  if (!products.length) return null;
+  const catalogId = products[0].action.catalog_id;
+  return {
+    type: 'interactive',
+    interactive: {
+      type: 'product_list',
+      header: { type: 'text', text: 'Opciones para ti 🔎' },
+      body: { text: String(message.interactive.body?.text ?? 'Elige lo que quieras y agrégalo al carrito 🛒').slice(0, 1024) },
+      action: {
+        catalog_id: catalogId,
+        sections: [{ title: 'Opciones', product_items: products.slice(0, 30).map((c) => ({ product_retailer_id: c.action.product_retailer_id })) }],
+      },
+    },
+  };
 }
 
 /** Marca un mensaje entrante como leído (los dos checks azules del cliente). */

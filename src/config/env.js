@@ -39,6 +39,9 @@ const schema = z.object({
   META_APP_SECRET: z.string().min(1, 'META_APP_SECRET es obligatorio'),
   META_GRAPH_URL: z.string().url().default('https://graph.facebook.com'),
   META_API_VERSION: z.string().default('v23.0'),
+  // Carrusel de productos interactivo (interactive.type = carousel): Meta lo documenta con versiones
+  // recientes de la Graph API; los carruseles salen con esta versión aunque el resto use META_API_VERSION.
+  META_CAROUSEL_API_VERSION: z.string().default('v26.0'),
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(8, 'META_WEBHOOK_VERIFY_TOKEN debe tener al menos 8 caracteres'),
   META_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional().default(''),
 

@@ -152,6 +152,9 @@ function InteractiveOutbound({ interactive }) {
           {(s.rows ?? []).map((r) => <div key={r.id}>• {r.title}</div>)}
         </div>
       ))}
+      {interactive.type === 'carousel' ? <span className="ibtn">🛍️ Carrusel · {(action.cards ?? []).length} productos</span> : null}
+      {interactive.type === 'product' ? <span className="ibtn">🛍️ Ver producto</span> : null}
+      {interactive.type === 'product_list' ? <span className="ibtn">🛒 {(action.sections ?? []).reduce((n, s) => n + (s.product_items?.length ?? 0), 0)} productos</span> : null}
       {interactive.type === 'flow' ? <span className="ibtn">{action.parameters?.flow_cta ?? 'Abrir formulario'}</span> : null}
       {interactive.type === 'request_contact_info' ? <span className="ibtn">📱 Compartir número</span> : null}
       {interactive.type === 'cta_url' ? <a className="ibtn" href={action.parameters?.url} target="_blank" rel="noreferrer">{action.parameters?.display_text ?? 'Abrir enlace'}</a> : null}
