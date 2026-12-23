@@ -329,10 +329,24 @@ function faqBlock(faqs) {
   return lines.join('\n');
 }
 
-export function buildSystemInstruction(bot, faqs = []) {
+/** v3.5.1 · Formato de salida según el canal: Instagram no muestra negritas ni Markdown. */
+export const formatFor = (bot, format) => format ?? (bot?.channel === 'instagram' ? 'plain' : 'whatsapp');
+
+const GUARDRAILS_INSTAGRAM = `
+REGLAS DE FORMATO Y CONDUCTA (obligatorias):
+- Respondes por mensaje directo de Instagram: mensajes cortos, claros y cálidos. Máximo {{MAX}} caracteres.
+- Instagram NO muestra negritas: no uses asteriscos (*), guiones bajos, almohadillas (#) ni Markdown. Para listas usa "•".
+- Usa la base de conocimiento (documentos, catálogo, preguntas frecuentes) para dar datos concretos. Nunca inventes precios ni disponibilidad; si no está en la información, di que lo confirmas con un asesor.
+- No digas "según los documentos" ni "en la información proporcionada": habla como parte del equipo del negocio.
+- Si el cliente quiere comprar, ver una demo o hablar con una persona, invítalo a tocar los botones del menú (Planes, Demo o Asesor) sin inventar procesos.
+- Responde en el idioma del cliente (normalmente español).
+`;
+
+export function buildSystemInstruction(bot, faqs = [], format = null) {
+  const plain = formatFor(bot, format) === 'plain';
   const parts = [
-    bot.aiInstructions?.trim() || `Eres el asistente virtual de ${bot.name}. Atiendes clientes por WhatsApp con amabilidad y precisión.`,
-    GUARDRAILS.replace('{{MAX}}', String(bot.aiMaxChars ?? 600)),
+    bot.aiInstructions?.trim() || `Eres el asistente virtual de ${bot.name}. Atiendes clientes por ${plain ? 'Instagram' : 'WhatsApp'} con amabilidad y precisión.`,
+    (plain ? GUARDRAILS_INSTAGRAM : GUARDRAILS).replace('{{MAX}}', String(bot.aiMaxChars ?? 600)),
     faqBlock(faqs),
   ];
   return parts.filter(Boolean).join('\n\n');
@@ -354,6 +368,19 @@ export function toWhatsAppText(text = '', maxChars = 600) {
   }
   return s;
 }
+
+/** Texto sin Markdown (Instagram): quita asteriscos, guiones bajos de énfasis y títulos. */
+export function toPlainText(text = '', maxChars = 600) {
+  const s = String(text)
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/(^|[\s(¡¿])\*([^*\n]+?)\*(?=[\s).,;:!?]|$)/g, '$1$2')
+    .replace(/(^|\s)_([^_\n]+?)_(?=[\s.,;:!?]|$)/g, '$1$2')
+    .replace(/^\s*•\s+/gm, '• ');
+  return toWhatsAppText(s, maxChars).replace(/\*/g, '');
+}
+
+/** Formatea la respuesta de la IA para el canal (whatsapp | plain). */
+export const formatAnswer = (text, maxChars, format) => (format === 'plain' ? toPlainText(text, maxChars) : toWhatsAppText(text, maxChars));
 
 /** Convierte mensajes del CRM en historial para Gemini (solo texto, roles alternados). */
 export function historyFromMessages(messages = [], limit = 20) {
@@ -399,9 +426,10 @@ export const READINESS_MESSAGES = {
  * Genera la respuesta de la IA de un bot con el proveedor elegido.
  * history: [{ role: 'user'|'model', parts:[{text}] }] (opcional).
  */
-export async function answer({ bot, text, history = [] }) {
+export async function answer({ bot, text, history = [], format = null }) {
   const provider = AI_PROVIDERS.includes(bot.aiProvider) ? bot.aiProvider : 'gemini';
-  const run = (p) => (p === 'claude' ? answerWithClaude({ bot, text, history }) : answerWithGemini({ bot, text, history }));
+  const fmt = formatFor(bot, format);
+  const run = (p) => (p === 'claude' ? answerWithClaude({ bot, text, history, format: fmt }) : answerWithGemini({ bot, text, history, format: fmt }));
   try {
     return await run(provider);
   } catch (err) {
@@ -415,7 +443,7 @@ export async function answer({ bot, text, history = [] }) {
   }
 }
 
-async function answerWithGemini({ bot, text, history = [] }) {
+async function answerWithGemini({ bot, text, history = [], format = 'whatsapp' }) {
   if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY no está configurada en el CRM');
 
   const [faqs, readyDocs] = await Promise.all([
@@ -431,7 +459,7 @@ async function answerWithGemini({ bot, text, history = [] }) {
   const started = Date.now();
   const run = () => generate({
     model,
-    systemInstruction: buildSystemInstruction(bot, faqs),
+    systemInstruction: buildSystemInstruction(bot, faqs, format),
     contents,
     tools,
     // Sin maxOutputTokens bajo: en modelos con razonamiento el "pensamiento" también
@@ -449,7 +477,7 @@ async function answerWithGemini({ bot, text, history = [] }) {
     result = await run();
   }
 
-  const clean = toWhatsAppText(result.text, bot.aiMaxChars ?? 600) || 'Disculpa, no pude generar una respuesta en este momento. ¿Me lo repites de otra forma?';
+  const clean = formatAnswer(result.text, bot.aiMaxChars ?? 600, format) || 'Disculpa, no pude generar una respuesta en este momento. ¿Me lo repites de otra forma?';
   return {
     text: clean,
     provider: 'gemini',
@@ -533,7 +561,7 @@ export async function buildClaudeKnowledge(bot) {
   return { text: chunks.join('\n\n'), blocks, skipped, sources: sources.length };
 }
 
-async function answerWithClaude({ bot, text, history = [] }) {
+async function answerWithClaude({ bot, text, history = [], format = 'whatsapp' }) {
   if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY no está configurada en el CRM');
 
   const knowledge = await buildClaudeKnowledge(bot);
@@ -541,7 +569,7 @@ async function answerWithClaude({ bot, text, history = [] }) {
 
   // Sistema: instrucciones (varían poco) + conocimiento (grande, cacheado 1 h).
   const system = [
-    { type: 'text', text: buildSystemInstruction(bot, []) },
+    { type: 'text', text: buildSystemInstruction(bot, [], format) },
   ];
   if (knowledge.text) {
     system.push({ type: 'text', text: `BASE DE CONOCIMIENTO DEL NEGOCIO (úsala como única fuente de datos concretos):\n\n${knowledge.text}`, cache_control: CACHE_1H });
@@ -575,7 +603,7 @@ async function answerWithClaude({ bot, text, history = [] }) {
     maxTokens: 2048,
   });
 
-  const clean = toWhatsAppText(result.text, bot.aiMaxChars ?? 600) || 'Disculpa, no pude generar una respuesta en este momento. ¿Me lo repites de otra forma?';
+  const clean = formatAnswer(result.text, bot.aiMaxChars ?? 600, format) || 'Disculpa, no pude generar una respuesta en este momento. ¿Me lo repites de otra forma?';
   return {
     text: clean,
     provider: 'claude',

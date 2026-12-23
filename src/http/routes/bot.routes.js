@@ -474,6 +474,8 @@ router.post(
         text: z.string().trim().min(1).max(4000),
         history: z.array(z.object({ role: z.enum(['user', 'model']), text: z.string().max(4000) })).max(40).optional(),
         historyLimit: z.number().int().min(0).max(40).default(20),
+        // v3.5.1: "plain" = sin asteriscos ni Markdown (Instagram). Por defecto, según el canal del bot.
+        format: z.enum(['whatsapp', 'plain']).optional(),
       })
       .parse(req.body);
 
@@ -505,7 +507,7 @@ router.post(
       if (last?.role === 'user' && last.parts[0].text.trim() === input.text.trim()) history.pop();
     }
 
-    const result = await answer({ bot, text: input.text, history });
+    const result = await answer({ bot, text: input.text, history, format: input.format ?? null });
     res.json(result);
   })
 );

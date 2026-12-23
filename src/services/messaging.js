@@ -26,6 +26,17 @@ export function rankOf(status) {
   return STATUS_RANK[status] ?? 0;
 }
 
+/** Texto visible de un mensaje nativo de Instagram (texto, plantilla de botones o carrusel). */
+export function igRawText(ig) {
+  const m = Array.isArray(ig) ? ig[0] : ig;
+  if (!m) return null;
+  if (m.text) return m.text;
+  const p = m.attachment?.payload;
+  if (p?.template_type === 'button') return p.text ?? null;
+  if (p?.template_type === 'generic') return (p.elements ?? []).map((e) => e.title).filter(Boolean).join(' · ') || null;
+  return null;
+}
+
 /** Instagram + Human Agent: 7 días desde el último mensaje del cliente. */
 export function isWithinHumanAgentWindow(conversation, now = new Date()) {
   if (!conversation?.lastInboundAt) return false;
@@ -34,6 +45,7 @@ export function isWithinHumanAgentWindow(conversation, now = new Date()) {
 
 /** Texto corto para la lista de conversaciones. */
 export function previewOf(message) {
+  if (message.type === 'instagram') return igRawText(message.instagram) ?? '[mensaje de Instagram]';
   if (message.type === 'comment_reply') return `${message.private ? '🔒 Respuesta privada' : '💬 Respuesta al comentario'}: ${message.text ?? ''}`;
   if (message.text) return message.text;
   if (message.type === 'template') return `[plantilla: ${message.template?.name ?? ''}]`;
@@ -134,7 +146,7 @@ export async function sendOutbound({
       direction: 'outbound',
       source,
       type: message.type,
-      text: message.type === 'text' || message.type === 'comment_reply' ? message.text : null,
+      text: message.type === 'text' || message.type === 'comment_reply' ? message.text : message.type === 'instagram' ? igRawText(message.instagram) : null,
       content: message,
       status: 'queued',
       statusRank: STATUS_RANK.queued,

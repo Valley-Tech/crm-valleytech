@@ -1,5 +1,22 @@
 # CRM ValleyTech v3.5: bandeja de Instagram y etiquetas IA / persona (2026-12-23)
 
+## v3.5.1 (2026-12-23): la IA del CRM para el bot de Instagram
+- **IA sin asteriscos en Instagram.** `POST /api/v1/bot/ai/reply` acepta `format: "plain" | "whatsapp"`.
+  - Por defecto depende del canal del chatbot: Instagram recibe texto plano y WhatsApp sigue con *negritas*.
+  - Las reglas de la IA para Instagram le piden no usar Markdown y mandar al cliente a los botones (Planes, Demo, Asesor).
+  - "Probar IA", en IA y conocimiento, también responde en el formato del canal.
+- **Una sola base de conocimiento.** El bot de Instagram puede usar la IA y el conocimiento de otro chatbot del CRM, por ejemplo el ValleyTechBot de WhatsApp, si usa la API key de ese chatbot (`CRM_AI_API_KEY` en el bot).
+- **Mensajes nativos de Instagram en la bandeja.** El bot ahora envía botones, carrusel y respuestas rápidas con `type: "instagram"`.
+  - En la bandeja se ven como en Instagram: tarjetas, botones y chips.
+  - La vista previa y el historial de la IA usan su texto.
+- **Archivos:**
+  - `src/ai/knowledge.js`
+  - `src/http/routes/bot.routes.js`
+  - `src/services/messaging.js`
+  - `web/src/components/MessageBubble.jsx`
+  - `web/src/styles.css`
+- Sin migración. Redeploy de web y worker.
+
 ## Qué trae
 - **Instagram en la misma bandeja que WhatsApp.**
   - Pestañas *Todos · WhatsApp · Instagram*, cada una con sus no leídos.

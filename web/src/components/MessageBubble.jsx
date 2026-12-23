@@ -195,6 +195,38 @@ function Order({ order }) {
   );
 }
 
+/** Mensaje nativo de Instagram enviado por el bot: texto con respuestas rápidas, botones o carrusel. */
+function IgNative({ ig }) {
+  const m = Array.isArray(ig) ? ig[0] : ig ?? {};
+  const p = m.attachment?.payload;
+  const btn = (b, i) => (b.type === 'web_url'
+    ? <a key={i} className="ibtn" href={b.url} target="_blank" rel="noreferrer">🔗 {b.title}</a>
+    : <span key={i} className="ibtn">{b.title}</span>);
+  if (p?.template_type === 'button') {
+    return <div><div>{p.text}</div>{(p.buttons ?? []).map(btn)}</div>;
+  }
+  if (p?.template_type === 'generic') {
+    return (
+      <div className="ig-cards">
+        {(p.elements ?? []).map((e, i) => (
+          <div key={i} className="ig-card">
+            {e.image_url ? <img src={e.image_url} alt="" loading="lazy" /> : null}
+            <strong>{e.title}</strong>
+            {e.subtitle ? <div className="small muted">{e.subtitle}</div> : null}
+            {(e.buttons ?? []).map(btn)}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div>
+      <div>{m.text ?? '[mensaje de Instagram]'}</div>
+      {m.quick_replies?.length ? <div className="ig-qr">{m.quick_replies.map((q, i) => <span key={i} className="ig-qr-chip">{q.title}</span>)}</div> : null}
+    </div>
+  );
+}
+
 /** Historia de Instagram (mención o respuesta): la vista previa caduca con la historia (24 h). */
 function IgStory({ raw, label, text = null }) {
   return (
@@ -244,7 +276,7 @@ function Body({ message }) {
         </div>
       );
     }
-    if (type === 'instagram') return <div>{raw.instagram?.text ?? '[mensaje con formato de Instagram]'}</div>;
+    if (type === 'instagram') return <IgNative ig={raw.instagram} />;
     if (type === 'template' && raw.template) return <Template template={raw.template} />;
     if (type === 'interactive' && raw.interactive) return <InteractiveOutbound interactive={raw.interactive} />;
     if (MEDIA.has(type)) return <Media message={message} raw={null} />;
