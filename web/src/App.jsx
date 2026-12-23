@@ -19,6 +19,7 @@ import Settings from './pages/Settings.jsx';
 import Welcome from './pages/Welcome.jsx';
 import Billing from './pages/Billing.jsx';
 import AdminSubscriptions from './pages/AdminSubscriptions.jsx';
+import Instagram from './pages/Instagram.jsx';
 
 /**
  * Quién entra a cada página:
@@ -40,6 +41,7 @@ const ROUTES = [
   { pattern: '/users', page: Users, title: 'Usuarios', role: 'admin' },
   { pattern: '/team', page: Users, title: 'Usuarios', role: 'admin' },
   { pattern: '/numbers', page: Numbers, title: 'Números de WhatsApp', role: 'superadmin' },
+  { pattern: '/instagram', page: Instagram, title: 'Cuentas de Instagram', role: 'superadmin' },
   // Chatbots: el SuperAdmin administra todos; un Dueño ve solo el suyo (info + IA y conocimiento).
   { pattern: '/bots', page: Bots, title: 'Chatbots conectados', role: 'owner' },
   { pattern: '/bots/:botId/ai', page: BotAI, title: 'IA y conocimiento', role: 'owner' },

@@ -224,6 +224,13 @@ model MetaIntegration {
   metaAppSecretEnc   String?   @map("meta_app_secret_enc")
   lastWebhookAt      DateTime? @map("last_webhook_at")
   lastInboundAt      DateTime? @map("last_inbound_at")
+  // --- Instagram (v3.5) -------------------------------------------------------
+  // En una cuenta de Instagram: phoneNumberId = ID de la cuenta profesional (17841…),
+  // displayPhoneNumber = "@usuario", verifiedName = nombre y wabaId = "ig-<id>".
+  username           String?   // @usuario de la cuenta de Instagram, sin "@"
+  avatarUrl          String?   @map("avatar_url")
+  businessId         String?   @map("business_id") // portafolio del cliente (client_business_id del inicio de sesión unificado)
+  webhookFields      String[]  @default([]) @map("webhook_fields") // campos suscritos con subscribed_apps
   connectedAt        DateTime  @default(now()) @map("connected_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
@@ -331,8 +338,12 @@ model Contact {
   channel      Channel  @default(whatsapp)
   waId         String   @map("wa_id")   // teléfono; si el cliente escribe solo con @usuario, su BSUID
   bsuid        String?                    // ID de usuario con alcance de negocio (BSUID) de Meta
-  username     String?                    // nombre de usuario de WhatsApp, sin "@"
+  username     String?                    // nombre de usuario de WhatsApp o de Instagram, sin "@"
   name         String?
+  // Instagram (v3.5): foto de perfil y datos públicos del perfil (seguidores, si sigue al negocio…).
+  avatarUrl    String?  @map("avatar_url")
+  profile      Json?
+  profileAt    DateTime? @map("profile_at")
   email        String?
   tags         String[] @default([])
   customFields Json?    @map("custom_fields")
@@ -371,6 +382,13 @@ model Conversation {
   lastMessageAt      DateTime?          @map("last_message_at")
   lastMessagePreview String?            @map("last_message_preview")
   unreadCount        Int                @default(0) @map("unread_count")
+  // v3.5 · Quién atiende el chat ahora, como las etiquetas de Business Suite:
+  //   ai      → "Respondido por la IA" (el chatbot respondió lo último)
+  //   handoff → "Transferido por la IA" (el bot pidió un humano y el cliente espera)
+  //   human   → "Atendido por una persona" (respondió alguien del equipo)
+  attention          String?
+  attentionAt        DateTime?          @map("attention_at")
+  priority           Boolean            @default(false)
   createdAt          DateTime           @default(now()) @map("created_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")
 
@@ -386,6 +404,7 @@ model Conversation {
   @@index([tenantId, assignedUserId])
   @@index([tenantId, contactId])
   @@index([bsuid])
+  @@index([tenantId, channel, lastMessageAt])
   @@map("conversations")
 }
 

@@ -107,7 +107,7 @@ router.get(
         _sum: { quantity: true },
       }),
       prisma.metaIntegration.findMany({
-        where: { tenantId, ...metaIntegrationWhere(scope) },
+        where: { tenantId, channel: 'whatsapp', ...metaIntegrationWhere(scope) },
         select: { id: true, displayPhoneNumber: true, verifiedName: true, qualityRating: true, messagingTier: true, active: true, isCoexistence: true, bots: { where: { active: true }, select: { id: true, name: true } } },
         orderBy: { connectedAt: 'asc' },
       }),

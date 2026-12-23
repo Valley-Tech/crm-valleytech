@@ -12,6 +12,7 @@ import { metaCredentials } from '../../whatsapp/credentials.js';
 import { describeMetaError } from '../../lib/metaErrors.js';
 import { addressOf } from '../../whatsapp/identity.js';
 import { recordFailure } from '../../services/failures.js';
+import { sendInstagramOutbound } from '../../instagram/send.js';
 
 async function markFailed(message, { code, reason }) {
   // Con código de Meta se guarda la explicación en español; sin código, el motivo tal cual.
@@ -114,6 +115,11 @@ export default async function processOutboundMessage(job, token) {
 
   const isLastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
 
+  // v3.5 · Instagram: otro formato, otra ruta (/{IG_ID}/messages) y sin plantillas.
+  if (integration.channel === 'instagram') {
+    return sendInstagram({ message, integration, conversation, isLastAttempt });
+  }
+
   // Teléfono si se conoce; si el cliente escribe solo con @usuario, su BSUID (`recipient`).
   const address = addressOf({ contact: conversation.contact, conversation });
   if (!address.to && !address.recipient) {
@@ -199,4 +205,59 @@ export default async function processOutboundMessage(job, token) {
     }
     throw err;
   }
+}
+
+/** Envío por Instagram con el mismo manejo de estados, fallas y reintentos que WhatsApp. */
+async function sendInstagram({ message, integration, conversation, isLastAttempt }) {
+  try {
+    const { mid } = await sendInstagramOutbound({ message, integration, contact: conversation.contact });
+    let sentMessage;
+    try {
+      sentMessage = await prisma.message.update({
+        where: { id: message.id },
+        data: { status: 'sent', statusRank: rankOf('sent'), waMessageId: mid ?? undefined },
+      });
+    } catch (err) {
+      // El eco del webhook llegó antes y ya creó un mensaje con ese mid: se conserva este.
+      if (err.code !== 'P2002') throw err;
+      // Si es un eco duplicado se borra; si el eco se enganchó a otro mensaje del CRM, ese queda sin mid.
+      await prisma.message.deleteMany({ where: { waMessageId: mid, id: { not: message.id }, source: 'smb_echo' } });
+      await prisma.message.updateMany({ where: { waMessageId: mid, id: { not: message.id } }, data: { waMessageId: null } });
+      sentMessage = await prisma.message.update({ where: { id: message.id }, data: { status: 'sent', statusRank: rankOf('sent'), waMessageId: mid } });
+    }
+    await recordUsage({ tenantId: message.tenantId, conversationId: message.conversationId, messageId: message.id, kind: 'outbound_message' });
+    await publishEvent({
+      tenantId: message.tenantId,
+      conversationId: message.conversationId,
+      type: 'message:status',
+      payload: { id: message.id, status: 'sent', waMessageId: sentMessage.waMessageId },
+    });
+    // Respuesta a un comentario (del bot o del equipo): el comentario queda marcado en la bandeja.
+    if (message.content?.type === 'comment_reply' && message.content.commentId) {
+      const comment = await prisma.message.findUnique({ where: { waMessageId: `igc_${message.content.commentId}` } });
+      if (comment) {
+        const key = message.content.private ? 'privateReplyAt' : 'publicReplyAt';
+        const updated = await prisma.message.update({ where: { id: comment.id }, data: { content: { ...comment.content, [key]: comment.content?.[key] ?? new Date().toISOString() } } });
+        await publishEvent({ tenantId: message.tenantId, conversationId: comment.conversationId, type: 'message:status', payload: { id: comment.id, content: updated.content } });
+      }
+    }
+    return { mid };
+  } catch (err) {
+    const definitive = !(err instanceof MetaApiError) || err.isWindowClosed || err.isAuthError || !err.isRetryable;
+    if (definitive || isLastAttempt) {
+      // Sin código: el diccionario de errores es de WhatsApp; el motivo ya va explicado.
+      await markFailed(message, { reason: `${instagramReason(err)}${err?.code ? ` [código ${err.code}${err.subcode ? `/${err.subcode}` : ''}]` : ''}` });
+      if (err.isAuthError) logger.error({ integrationId: integration.id }, 'Token de Instagram inválido: hay que reconectar la cuenta');
+      return { failed: err.code ?? 'instagram_error' };
+    }
+    throw err;
+  }
+}
+
+function instagramReason(err) {
+  if (err?.isWindowClosed) return 'Instagram: pasaron más de 24 h desde el último mensaje del cliente; ya no se le puede escribir hasta que vuelva a hacerlo.';
+  if (err?.isUserUnavailable) return 'Instagram: el cliente no está disponible (bloqueó la cuenta, la eliminó o no acepta mensajes).';
+  if (err?.isAuthError) return 'Instagram: el token de la cuenta ya no sirve. Reconecta la cuenta en "Cuentas de Instagram".';
+  if (err?.code === 'ig_no_templates' || err?.code === 'ig_unsupported_type' || err?.code === 'ig_media_without_url') return err.message;
+  return `Instagram: ${err?.message ?? 'error desconocido'}${err?.details ? ` (${err.details})` : ''}`;
 }

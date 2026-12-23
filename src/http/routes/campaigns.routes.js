@@ -109,7 +109,7 @@ router.post(
     const input = createSchema.partial({ name: true, recipients: true }).extend({ recipients: createSchema.shape.recipients.optional() }).parse(req.body);
     const problems = [];
     if (!canSeeIntegration(req.auth.scope, input.integrationId)) throw forbidden('Ese número no está entre los que administras');
-    const integration = await prisma.metaIntegration.findFirst({ where: { id: input.integrationId, tenantId: req.auth.tenantId, active: true } });
+    const integration = await prisma.metaIntegration.findFirst({ where: { id: input.integrationId, tenantId: req.auth.tenantId, active: true, channel: 'whatsapp' } });
     if (!integration) problems.push('El número que envía no existe o está inactivo.');
 
     let template = null;

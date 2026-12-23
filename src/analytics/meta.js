@@ -62,7 +62,7 @@ export async function metaStats({ integration, from, to }) {
 /** Estadísticas de todos los números del alcance (los que fallen devuelven su error, no rompen el resto). */
 export async function metaStatsFor({ tenantId, scope, from, to }) {
   const integrations = await prisma.metaIntegration.findMany({
-    where: { tenantId, active: true, ...(scope.all ? {} : { id: { in: scope.integrationIds ?? [] } }) },
+    where: { tenantId, active: true, channel: 'whatsapp', ...(scope.all ? {} : { id: { in: scope.integrationIds ?? [] } }) },
     orderBy: { connectedAt: 'asc' },
   });
   const items = await Promise.all(integrations.map(async (integration) => {

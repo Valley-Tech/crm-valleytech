@@ -15,6 +15,10 @@ import { searchProducts, productsText } from '../../ai/products.js';
 import env from '../../config/env.js';
 import { contactForId, findContactForId, rememberConversationBsuid, isBsuid } from '../../whatsapp/identity.js';
 import { recordFailure } from '../../services/failures.js';
+import { instagramJobs } from '../../webhooks/instagram.routes.js';
+import { instagramTyping, instagramMarkSeen } from '../../instagram/send.js';
+import { graphRequest } from '../../whatsapp/graph.js';
+import { metaCredentials } from '../../whatsapp/credentials.js';
 import { ZodError } from 'zod';
 import {
   findOrCreateConversation,
@@ -23,6 +27,7 @@ import {
   shouldBotRespond,
   isWithinServiceWindow,
   windowExpiresAt,
+  resolveIntegration,
 } from '../../services/conversations.js';
 
 /**
@@ -39,7 +44,11 @@ router.use(requireBot);
 const messageSchema = z.object({
   conversationId: z.string().uuid().optional(),
   to: z.string().min(6).optional(),
-  type: z.enum(['text', 'template', 'interactive', 'image', 'document', 'audio', 'video', 'sticker', 'location', 'contacts', 'reaction']).default('text'),
+  // comment_reply e instagram (v3.5): responder un comentario y mandar un mensaje en formato nativo de Instagram.
+  type: z.enum(['text', 'template', 'interactive', 'image', 'document', 'audio', 'video', 'sticker', 'location', 'contacts', 'reaction', 'comment_reply', 'instagram']).default('text'),
+  commentId: z.string().min(3).optional(),
+  private: z.boolean().optional(),
+  instagram: z.any().optional(),
   text: z.string().max(4096).optional(),
   template: z
     .object({ name: z.string(), language: z.string().default('es'), components: z.array(z.any()).default([]) })
@@ -214,6 +223,13 @@ router.post(
 
     if (waMessageId) {
       const existing = await prisma.message.findUnique({ where: { waMessageId } });
+      // Instagram: el eco del webhook puede llegar antes que este registro y quedar como "desde la app".
+      if (existing?.source === 'smb_echo' && existing.conversationId === conversation.id) {
+        const fixed = await prisma.message.update({ where: { id: existing.id }, data: { source: 'bot' } });
+        await prisma.conversation.update({ where: { id: conversation.id }, data: { attention: 'ai', attentionAt: new Date() } });
+        await publishEvent({ tenantId, conversationId: conversation.id, type: 'message:status', payload: { id: fixed.id, source: 'bot' } });
+        return res.json({ ...serializeMessage(fixed), conversationId: conversation.id, duplicate: true });
+      }
       if (existing) return res.json({ ...serializeMessage(existing), conversationId: conversation.id, duplicate: true });
     }
 
@@ -236,7 +252,7 @@ router.post(
       },
     });
 
-    await touchConversation({ conversationId: conversation.id, direction: 'outbound', preview: previewOf(message), occurredAt });
+    await touchConversation({ conversationId: conversation.id, direction: 'outbound', preview: previewOf(message), occurredAt, attention: 'ai' });
     await recordUsage({ tenantId, conversationId: conversation.id, messageId: created.id, kind: 'outbound_message' });
     if (botState) await prisma.conversation.update({ where: { id: conversation.id }, data: { botState } });
     await publishEvent({ tenantId, conversationId: conversation.id, type: 'message:created', payload: serializeMessage(created) });
@@ -257,8 +273,14 @@ router.post(
   '/webhook',
   asyncHandler(async (req, res) => {
     const body = req.body;
+    // v3.5: bots de Instagram en modo espejo reenvían su webhook (object: instagram).
+    if (body?.object === 'instagram' && Array.isArray(body.entry)) {
+      const igJobs = instagramJobs(body, { skipBots: true, forwardedByBot: req.bot.id });
+      if (igJobs.length) await inboundQueue.addBulk(igJobs);
+      return res.status(202).json({ queued: igJobs.length });
+    }
     if (body?.object !== 'whatsapp_business_account' || !Array.isArray(body.entry)) {
-      throw badRequest('El cuerpo debe ser el webhook de Meta tal cual (object: whatsapp_business_account)');
+      throw badRequest('El cuerpo debe ser el webhook de Meta tal cual (object: whatsapp_business_account o instagram)');
     }
     const jobs = [];
     for (const entry of body.entry) {
@@ -307,6 +329,37 @@ router.get(
   })
 );
 
+/**
+ * v3.5 · "Escribiendo…" desde el CRM (modo gateway): el bot no tiene el token,
+ * así que le pide al CRM que muestre los tres puntos al cliente.
+ * WhatsApp: marca leído el último mensaje y muestra el indicador (dura 25 s o hasta la respuesta).
+ * Instagram: visto + typing_on (dura 20 s o hasta la respuesta).
+ */
+router.post(
+  '/conversations/:id/typing',
+  asyncHandler(async (req, res) => {
+    const { tenantId } = req.bot;
+    const conversation = await prisma.conversation.findFirst({ where: { id: req.params.id, tenantId }, include: { contact: true } });
+    if (!conversation) throw notFound('Conversación no encontrada');
+    const integration = await resolveIntegration(conversation);
+    if (!integration) return res.json({ ok: false, reason: 'no_integration' });
+    try {
+      if (integration.channel === 'instagram') {
+        await instagramMarkSeen({ integration, contact: conversation.contact }).catch(() => {});
+        await instagramTyping({ integration, contact: conversation.contact, on: true });
+      } else {
+        const last = await prisma.message.findFirst({ where: { conversationId: conversation.id, direction: 'inbound', waMessageId: { startsWith: 'wamid.' } }, orderBy: { createdAt: 'desc' } });
+        if (!last) return res.json({ ok: false, reason: 'no_inbound' });
+        await graphRequest({ method: 'POST', path: `${integration.phoneNumberId}/messages`, accessToken: metaCredentials(integration), data: { messaging_product: 'whatsapp', status: 'read', message_id: last.waMessageId, typing_indicator: { type: 'text' } } });
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      logger.debug({ err: err.message }, 'No se pudo mostrar "escribiendo…"');
+      res.json({ ok: false, reason: err.message });
+    }
+  })
+);
+
 /** El bot decide escalar a un humano. */
 router.post(
   '/conversations/:id/handoff',
@@ -326,6 +379,7 @@ router.post(
       conversationId: conversation.id,
       minutes: input.minutes,
       reason: input.reason ?? 'bot_handoff',
+      handoff: true, // v3.5: la bandeja lo muestra como "Transferido por la IA"
     });
 
     res.json({ botActive: updated.botActive, botPausedUntil: updated.botPausedUntil, status: updated.status });

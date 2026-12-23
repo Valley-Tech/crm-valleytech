@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ChannelIcon, I } from './Icons.jsx';
 
 export function Button({ variant = '', size = '', className = '', loading = false, children, ...rest }) {
   return (
@@ -103,13 +104,64 @@ export function Chips({ value, onChange, items }) {
   );
 }
 
-export function Avatar({ name, size = '' }) {
+/**
+ * Avatar: foto de perfil (Instagram la entrega; WhatsApp no) o iniciales,
+ * con el logo del canal en la esquina, como en Business Suite.
+ */
+export function Avatar({ name, size = '', src = null, channel = null }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => { setBroken(false); }, [src]);
   const initials = (name || '?')
-    .split(/\s+/)
+    .replace(/^@/, '')
+    .split(/[\s._]+/)
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('');
-  return <span className={`avatar ${size}`}>{initials || '?'}</span>;
+  return (
+    <span className={`avatar ${size} ${src && !broken ? 'photo' : ''}`} style={{ '--h': hueOf(String(name ?? '')) }}>
+      {src && !broken ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : initials || '?'}
+      {channel ? <span className="avatar-chan"><ChannelIcon channel={channel} size={size === 'lg' ? 18 : 14} /></span> : null}
+    </span>
+  );
+}
+
+/* ---------- v3.5 · etiquetas de atención (como "Respondido por la IA" de Business Suite) ---------- */
+export const ATTENTION = {
+  ai: { label: 'Respondido por la IA', short: 'IA', tone: 'ai', Icon: I.sparkle, hint: 'El chatbot está respondiendo a este cliente. No tienes que hacer nada.' },
+  handoff: { label: 'Transferido por la IA', short: 'Transferido', tone: 'handoff', Icon: I.handoff, hint: 'El chatbot dejó de responder y el cliente espera a una persona.' },
+  human: { label: 'Atendido por una persona', short: 'Persona', tone: 'human', Icon: I.user, hint: 'Alguien del equipo respondió de último.' },
+};
+
+export function AttentionBadge({ attention, compact = false }) {
+  const a = ATTENTION[attention];
+  if (!a) return null;
+  return (
+    <span className={`att att-${a.tone}`} title={a.hint}>
+      <a.Icon />{compact ? a.short : a.label}
+    </span>
+  );
+}
+
+/** "hace 4 min", "hace 2 h", "hace 3 d" (para "Esperando respuesta"). */
+export function sinceLabel(value, now = Date.now()) {
+  if (!value) return '';
+  const min = Math.max(0, Math.round((now - new Date(value).getTime()) / 60000));
+  if (min < 1) return 'ahora';
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `hace ${h} h`;
+  return `hace ${Math.round(h / 24)} d`;
+}
+
+/** Cómo se muestra el cliente: nombre, @usuario de Instagram o teléfono de WhatsApp. */
+export function contactTitle(contact, channel) {
+  if (contact?.name) return contact.name;
+  if (channel === 'instagram') return contact?.username ? `@${contact.username}` : 'Usuario de Instagram';
+  return fmtPhone(contact?.waId, contact?.username) || 'Sin nombre';
+}
+export function contactHandle(contact, channel) {
+  if (channel === 'instagram') return contact?.username ? `@${contact.username}` : 'Usuario de Instagram';
+  return fmtPhone(contact?.waId, contact?.username);
 }
 
 export function Progress({ parts, total }) {
@@ -306,14 +358,15 @@ export function TagList({ tags = [], max = 3, className = '' }) {
 
 export function ChannelTag({ bot, integration, full = false, className = '' }) {
   if (!integration && !bot) {
-    return <span className={`chan none ${className}`} title="Este chat no tiene número de WhatsApp asignado">sin número</span>;
+    return <span className={`chan none ${className}`} title="Este chat no tiene número ni cuenta asignada">sin número</span>;
   }
   const label = channelLabel({ bot, integration });
   const hue = hueOf(integration?.id ?? bot?.id ?? '');
   const detail = [bot?.name && integration?.verifiedName ? integration.verifiedName : null, integration?.displayPhoneNumber].filter(Boolean).join(' · ');
+  const isIg = integration?.channel === 'instagram';
   return (
     <span className={`chan ${integration?.active === false ? 'off' : ''} ${className}`} style={{ '--h': hue }} title={detail ? `${label} · ${detail}` : label}>
-      <span className="chan-dot" aria-hidden="true" />
+      {isIg ? <ChannelIcon channel="instagram" size={11} /> : <span className="chan-dot" aria-hidden="true" />}
       <span className="truncate">{label}</span>
       {full && detail ? <span className="chan-detail truncate">{detail}</span> : null}
     </span>

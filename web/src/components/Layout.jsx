@@ -20,6 +20,7 @@ const NAV = [
   { to: '/analytics', label: 'Analítica', icon: I.chart, role: 'viewer' },
   { section: 'Configuración' },
   { to: '/numbers', label: 'Números de WhatsApp', icon: I.numbers, role: 'superadmin' },
+  { to: '/instagram', label: 'Cuentas de Instagram', icon: I.instagram, role: 'superadmin' },
   { to: '/bots', label: 'Chatbots', icon: I.bots, role: 'owner' },
   { to: '/users', label: 'Usuarios', icon: I.team, role: 'admin' },
   { to: '/settings', label: 'Ajustes', icon: I.settings, role: 'superadmin' },
@@ -115,7 +116,7 @@ export function Layout({ children, title }) {
         {!inThread ? (
           <nav className="tabbar" aria-label="Navegación">
             {primary.map((item) => (
-              <Link key={item.to} to={item.to}><item.icon />{item.label.replace('Números de WhatsApp', 'Números')}</Link>
+              <Link key={item.to} to={item.to}><item.icon />{item.label.replace('Números de WhatsApp', 'Números').replace('Cuentas de Instagram', 'Instagram')}</Link>
             ))}
             {rest.length ? (
               <a href="#mas" className={more || rest.some((r) => path.startsWith(r.to)) ? 'active' : ''} onClick={(e) => { e.preventDefault(); setMore((v) => !v); }}><I.menu />Más</a>

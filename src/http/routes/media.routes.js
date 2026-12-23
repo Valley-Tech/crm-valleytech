@@ -6,6 +6,7 @@ import { notFound } from '../../lib/errors.js';
 import { requireAuthAllowQueryToken } from '../middleware/auth.js';
 import { loadMedia } from '../../services/media.js';
 import { messageWhere } from '../../services/access.js';
+import { isValidMediaSignature } from '../../instagram/send.js';
 
 const router = Router();
 
@@ -18,6 +19,25 @@ const router = Router();
  * Soporta peticiones por rangos (Range: bytes=…): Safari y iOS las exigen
  * para reproducir audio y video; sin 206 el reproductor se queda en "Error".
  */
+/**
+ * v3.5 · Enlace público y firmado de un archivo que el CRM envía por Instagram.
+ * Instagram no acepta archivos subidos: descarga el adjunto desde una URL. La
+ * firma (HMAC del id del mensaje) evita que alguien recorra archivos ajenos.
+ */
+router.get(
+  '/media-public/:messageId/:sig',
+  asyncHandler(async (req, res) => {
+    if (!isValidMediaSignature(req.params.messageId, req.params.sig)) throw notFound('Archivo no encontrado');
+    const message = await prisma.message.findUnique({ where: { id: req.params.messageId }, include: { conversation: true } });
+    if (!message?.mediaStorageKey) throw notFound('Archivo no encontrado');
+    const { buffer, mimeType } = await loadMedia(message);
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Length', buffer.length);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.end(buffer);
+  })
+);
+
 router.get(
   '/media/:messageId',
   requireAuthAllowQueryToken,

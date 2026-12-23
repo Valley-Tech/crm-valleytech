@@ -5,9 +5,10 @@ import { appSecretProof } from '../lib/signature.js';
 import { resolveCredentials } from './credentials.js';
 
 export class MetaApiError extends Error {
-  constructor(message, { status, code, subcode, details, requestId } = {}) {
+  constructor(message, { status, code, subcode, details, requestId, network = false } = {}) {
     super(message);
     this.name = 'MetaApiError';
+    this.network = network; // v3.4.6: la petición no llegó a tener respuesta (timeout, conexión cortada, DNS)
     this.status = status;
     this.code = code;
     this.subcode = subcode;
@@ -17,6 +18,9 @@ export class MetaApiError extends Error {
 
   /** ¿Tiene sentido reintentar? Límites de tasa y fallos temporales de Meta. */
   get isRetryable() {
+    // v3.4.6: "timeout of 20000ms exceeded", ECONNRESET… son fallas de red pasajeras: se reintenta
+    // (antes el mensaje quedaba como fallido al primer intento y el cliente no recibía la respuesta).
+    if (this.network) return true;
     if (this.code === 130429 || this.code === 131056 || this.code === 4 || this.code === 80007) return true;
     return this.status === 429 || (this.status >= 500 && this.status <= 599);
   }
@@ -57,6 +61,8 @@ function normalize(error) {
       requestId: error.response.headers?.['x-fb-trace-id'],
     });
   }
+  // v3.4.6: sin respuesta de Meta (timeout, ECONNRESET, ETIMEDOUT, EAI_AGAIN…) → error de red, reintentable.
+  if (!error.response) return new MetaApiError(error.message, { network: true, code: error.code });
   return new MetaApiError(error.message, { status: error.response?.status });
 }
 

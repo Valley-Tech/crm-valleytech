@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { mediaUrl } from '../api.js';
 import { fmtTime, fmtFull, STATUS_LABEL } from './ui.jsx';
-import { I } from './Icons.jsx';
+import { I, ChannelIcon } from './Icons.jsx';
 
 /**
  * Pinta cualquier mensaje de WhatsApp: texto, multimedia, ubicación, contactos,
@@ -195,6 +195,40 @@ function Order({ order }) {
   );
 }
 
+/** Historia de Instagram (mención o respuesta): la vista previa caduca con la historia (24 h). */
+function IgStory({ raw, label, text = null }) {
+  return (
+    <div>
+      <div className="ig-kicker">{label}</div>
+      {raw.link ? <a href={raw.link} target="_blank" rel="noreferrer"><img className="media story" src={raw.link} alt="Historia" loading="lazy" onError={(e) => { e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'tiny faint', textContent: 'La historia ya no está disponible (duran 24 h).' })); }} /></a> : null}
+      {text ? <div style={{ marginTop: 6 }}>{text}</div> : null}
+    </div>
+  );
+}
+
+/** Comentario en una publicación: se responde en público o por privado desde la bandeja. */
+const CommentActions = React.createContext(null);
+export const CommentActionsProvider = CommentActions.Provider;
+
+function IgComment({ message }) {
+  const actions = React.useContext(CommentActions);
+  const c = message.content?.comment ?? {};
+  const raw = message.content ?? {};
+  const expired = Date.now() - new Date(message.createdAt).getTime() > 7 * 24 * 60 * 60 * 1000;
+  return (
+    <div className="ig-comment">
+      <div className="ig-kicker"><I.instagram /> Comentó {c.live ? 'en tu transmisión en vivo' : c.mediaType === 'REELS' ? 'tu reel' : 'tu publicación'}{c.parentId ? ' (respuesta a otro comentario)' : ''}</div>
+      <div>{c.text ?? message.text}</div>
+      {actions ? (
+        <div className="ig-comment-actions">
+          <button type="button" className="btn sm" onClick={() => actions.reply(message, false)} disabled={!actions.canWrite}><I.reply /> Responder en público{raw.publicReplyAt ? ' ✓' : ''}</button>
+          <button type="button" className="btn sm" onClick={() => actions.reply(message, true)} disabled={!actions.canWrite || Boolean(raw.privateReplyAt) || expired} title={raw.privateReplyAt ? 'Instagram permite una sola respuesta privada por comentario' : expired ? 'Pasaron más de 7 días desde el comentario' : 'Le llega un mensaje directo'}><I.lock /> {raw.privateReplyAt ? 'DM enviado ✓' : 'Responder por DM'}</button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Body({ message }) {
   const raw = message.content ?? {};
   const type = message.type;
@@ -202,6 +236,15 @@ function Body({ message }) {
 
   if (isInternal) {
     if (type === 'text') return <div>{message.text ?? raw.text}</div>;
+    if (type === 'comment_reply') {
+      return (
+        <div>
+          <div className="ig-kicker">{raw.private ? <><I.lock /> Respuesta privada (DM) al comentario</> : <><I.reply /> Respuesta pública al comentario</>}</div>
+          <div>{raw.text}</div>
+        </div>
+      );
+    }
+    if (type === 'instagram') return <div>{raw.instagram?.text ?? '[mensaje con formato de Instagram]'}</div>;
     if (type === 'template' && raw.template) return <Template template={raw.template} />;
     if (type === 'interactive' && raw.interactive) return <InteractiveOutbound interactive={raw.interactive} />;
     if (MEDIA.has(type)) return <Media message={message} raw={null} />;
@@ -246,6 +289,20 @@ function Body({ message }) {
   }
   if (type === 'reaction') return <div style={{ fontSize: '1.4rem' }}>{raw.reaction?.emoji ?? '👍'}</div>;
   if (type === 'system') return <div>{raw.system?.body ?? 'Evento del sistema'}</div>;
+  // v3.5 · Instagram
+  if (type === 'comment') return <IgComment message={message} />;
+  if (type === 'story_mention') return <IgStory raw={raw} label="📣 Te mencionó en su historia" />;
+  if (type === 'story_reply') return <IgStory raw={raw} label="💬 Respondió a tu historia" text={raw.text} />;
+  if (type === 'share' || type === 'reel') {
+    return (
+      <div>
+        <div className="ig-kicker">{type === 'reel' ? '🎞️ Compartió un reel' : '🔗 Compartió una publicación'}</div>
+        {raw.title ? <div className="small">{raw.title}</div> : null}
+        {raw.link ? <a className="small" href={raw.link} target="_blank" rel="noreferrer">Abrir en Instagram</a> : null}
+        {raw.text ? <div>{raw.text}</div> : null}
+      </div>
+    );
+  }
   if (type === 'unsupported' || raw.errors) return <Unsupported error={raw.errors?.[0]} />;
   if (type === 'template') return <Template template={raw.template ?? { name: 'plantilla', language: '' }} />;
   return <div className="muted">[{type}]</div>;
@@ -274,23 +331,35 @@ function Unsupported({ error }) {
   );
 }
 
-export function MessageBubble({ message }) {
+/**
+ * Quién mandó un mensaje saliente (v3.5): la IA con el nombre del chatbot, la
+ * persona del equipo con su nombre, o la app de WhatsApp/Instagram.
+ */
+function Sender({ message, botName }) {
+  if (message.direction !== 'outbound') return null;
+  if (message.source === 'bot') return <span className="who ai" title="Respondido por la IA"><I.sparkle />{botName ? `IA · ${botName}` : 'Respondido por la IA'}</span>;
+  if (message.source === 'agent') return <span className="who human" title="Respondido por una persona del equipo"><I.user />{message.sentByName ?? 'Equipo'}</span>;
+  if (message.source === 'smb_echo') return <span className="who app"><ChannelIcon channel={message.channel} size={11} />{message.channel === 'instagram' ? 'Desde la app de Instagram' : 'Desde la app'}</span>;
+  if (message.source === 'campaign') return <span className="who">campaña</span>;
+  if (message.source === 'history') return <span className="who">historial</span>;
+  return null;
+}
+
+export function MessageBubble({ message, botName = null }) {
   const raw = message.content ?? {};
   const isSystem = message.type === 'system' || message.type === 'reaction';
   const cls = isSystem ? 'system' : message.direction;
-  const sourceLabel =
-    message.source === 'bot' ? 'bot'
-      : message.source === 'campaign' ? 'campaña'
-      : message.source === 'smb_echo' ? 'desde la app'
-      : message.source === 'history' ? 'historial'
-      : null;
+  const reactions = [raw.customerReaction, raw.businessReaction].filter(Boolean);
 
   return (
-    <div className={`msg ${cls}`} data-msg={message.id}>
+    <div className={`msg ${cls} ${message.channel === 'instagram' ? 'ig' : ''} ${message.type === 'comment' ? 'comment' : ''} ${raw.deleted ? 'deleted' : ''}`} data-msg={message.id}>
       {raw.context?.id ? <div className="reply-ref">↩ En respuesta a un mensaje anterior</div> : null}
+      {raw.deleted ? <div className="deleted-note"><I.trash /> El cliente eliminó este mensaje</div> : null}
       <Body message={message} />
+      {reactions.length ? <span className="msg-reactions" title="Reacción">{reactions.join(' ')}</span> : null}
       <div className="meta">
-        {sourceLabel ? <span>{sourceLabel}</span> : null}
+        <Sender message={message} botName={botName} />
+        {raw.edited ? <span>editado</span> : null}
         <span title={fmtFull(message.createdAt)}>{fmtTime(message.createdAt)}</span>
         {message.direction === 'outbound' && !isSystem ? <span className="status">{STATUS_LABEL[message.status] ?? message.status}</span> : null}
       </div>

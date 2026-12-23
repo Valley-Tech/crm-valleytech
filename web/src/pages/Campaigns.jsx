@@ -19,7 +19,7 @@ export default function Campaigns({ params }) {
   const [numberId, setNumberId] = useState('');
 
   useEffect(() => {
-    get('/api/inbox/channels').then((d) => setNumbers(d.items.filter((n) => n.active))).catch(() => {});
+    get('/api/inbox/channels').then((d) => setNumbers(d.items.filter((n) => n.active && (n.channel ?? 'whatsapp') === 'whatsapp'))).catch(() => {});
   }, []);
 
   const load = useCallback(() => get(`/api/campaigns${numberId ? `?integrationId=${numberId}` : ''}`).then((d) => setItems(d.items)).catch((e) => toast(e.message, { error: true })), [toast, numberId]);

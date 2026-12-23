@@ -18,6 +18,7 @@ import { nativeBotFor, handleAgentInbound } from '../../agent/orchestrator.js';
 import { syncRecipientFromMessage } from '../../services/campaigns.js';
 import { noteUnknownPhoneNumber, touchIntegrationActivity, notePartnerAdded, clearPartnerAdded } from '../../services/webhookDiagnostics.js';
 import { describeMetaError } from '../../lib/metaErrors.js';
+import processInstagramEntry from '../../instagram/inbound.js';
 import { senderOf, resolveContact, contactForId, rememberConversationBsuid, replaceBsuid, isPhone, isBsuid, cleanUsername } from '../../whatsapp/identity.js';
 
 const MEDIA_TYPES = new Set(['image', 'video', 'audio', 'document', 'sticker']);
@@ -47,6 +48,9 @@ async function resolveIntegration({ entryId, value }) {
 }
 
 export default async function processInboundEvent(job) {
+  // v3.5 · Instagram tiene otro formato (entry.messaging / entry.changes): su propio procesador.
+  if (job.data?.channel === 'instagram') return processInstagramEntry(job.data);
+
   const { entryId, field, value, options = {} } = job.data;
 
   const integration = await resolveIntegration({ entryId, value });
@@ -440,6 +444,8 @@ async function handleMessageEchoes(integration, value) {
       conversationId: conversation.id,
       direction: 'outbound',
       preview: echo.text?.body ?? echo[echo.type]?.caption ?? `[${echo.type}]`,
+      // Si los ecos son de personas (no de la IA de Meta), el chat queda como "atendido por una persona".
+      attention: integration.echoPausesBot ? 'human' : null,
     });
 
     const saved = await prisma.message.findUnique({ where: { waMessageId: echo.id } });

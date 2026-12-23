@@ -45,6 +45,19 @@ const schema = z.object({
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(8, 'META_WEBHOOK_VERIFY_TOKEN debe tener al menos 8 caracteres'),
   META_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional().default(''),
 
+  // --- Instagram (v3.5) --------------------------------------------------------
+  // Configuración del "inicio de sesión unificado" (paso 1 de Instagram en la app de Meta).
+  META_IG_LOGIN_CONFIG_ID: z.string().optional().default(''),
+  // Versión de la Graph API para Instagram (mensajes, comentarios, perfiles).
+  IG_API_VERSION: z.string().default('v25.0'),
+  // Token de verificación del webhook de Instagram. Vacío = el mismo de WhatsApp (META_WEBHOOK_VERIFY_TOKEN).
+  IG_WEBHOOK_VERIFY_TOKEN: z.string().optional().default(''),
+  // Solo para cuentas conectadas con el inicio de sesión de Instagram (heredado): Meta firma
+  // esos webhooks con la "clave secreta de la app de Instagram".
+  INSTAGRAM_APP_SECRET: z.string().optional().default(''),
+  // true cuando Meta apruebe la función "Human Agent": un humano puede responder hasta 7 días.
+  IG_HUMAN_AGENT: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+
   // --- SaaS: sitio público, planes y cobros con Wompi ------------------------
   // URL del sitio público (valleytech-site en Railway): a ella vuelve Wompi tras el pago.
   SITE_URL: z.string().url().optional().default(''),

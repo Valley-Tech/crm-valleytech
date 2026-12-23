@@ -26,7 +26,8 @@ const normalize = (status) => (VALID.has(status) ? status : 'pending');
 /** Números visibles, agrupados por WABA, con el chatbot que los atiende. */
 async function numbersByWaba(req) {
   const integrations = await prisma.metaIntegration.findMany({
-    where: { tenantId: req.auth.tenantId, ...metaIntegrationWhere(req.auth.scope) },
+    // Las plantillas son de WhatsApp: las cuentas de Instagram no tienen WABA.
+    where: { tenantId: req.auth.tenantId, channel: 'whatsapp', ...metaIntegrationWhere(req.auth.scope) },
     select: { id: true, wabaId: true, displayPhoneNumber: true, verifiedName: true, active: true, bots: { where: { active: true }, select: { id: true, name: true } } },
     orderBy: { connectedAt: 'asc' },
   });
@@ -67,7 +68,7 @@ router.post(
   '/templates/sync',
   requireRole('owner'),
   asyncHandler(async (req, res) => {
-    const where = { tenantId: req.auth.tenantId, active: true, ...metaIntegrationWhere(req.auth.scope) };
+    const where = { tenantId: req.auth.tenantId, active: true, channel: 'whatsapp', ...metaIntegrationWhere(req.auth.scope) };
     const only = req.query.integrationId ? String(req.query.integrationId) : req.body?.integrationId;
     if (only) {
       if (!canSeeIntegration(req.auth.scope, only)) throw forbidden('Ese número no está entre los que administras');

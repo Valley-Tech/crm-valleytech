@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { get, patch, del, post } from '../api.js';
 import { useRouter } from '../router.jsx';
 import { useAuth, useToast, hasRole } from '../store.jsx';
-import { Avatar, Badge, Button, Empty, Field, Loading, Modal, Menu, Confirm, ChannelTag, fmtDateTime, fmtPhone, CONV_STATUS, numberLabel, Tag } from '../components/ui.jsx';
+import { Avatar, Badge, Button, Empty, Field, Loading, Modal, Menu, Confirm, ChannelTag, fmtDateTime, fmtPhone, CONV_STATUS, numberLabel, Tag, contactHandle } from '../components/ui.jsx';
 import { I } from '../components/Icons.jsx';
 
 /**
@@ -41,7 +41,7 @@ export default function Contacts({ params }) {
   }, [q, tag, numberId, offset, toast]);
   useEffect(() => { load(); }, [load]);
 
-  const labelOf = (c) => c.name || fmtPhone(c.waId, c.username);
+  const labelOf = (c) => c.name || contactHandle(c, c.channel);
 
   function toggle(id) {
     setSelected((prev) => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next; });
@@ -123,7 +123,7 @@ export default function Contacts({ params }) {
                     <td className="sel"><span className={`select-dot ${selected.has(c.id) ? 'on' : ''}`} aria-hidden="true">{selected.has(c.id) ? <I.check /> : null}</span></td>
                   ) : null}
                   <td>
-                    <span className="row"><Avatar name={c.name || c.username || c.waId} />
+                    <span className="row"><Avatar name={c.name || c.username || c.waId} src={c.avatarUrl} channel={c.channel === 'instagram' ? 'instagram' : null} />
                       {c.name ? <span>{c.name}</span> : (
                         <span className="name-missing">Sin nombre
                           {canWrite ? <button type="button" className="btn ghost sm" onClick={(e) => { e.stopPropagation(); setRename(c); }}>Poner nombre</button> : null}
@@ -131,7 +131,7 @@ export default function Contacts({ params }) {
                       )}
                     </span>
                   </td>
-                  <td className="mono">{fmtPhone(c.waId, c.username)}{c.username && /^\d+$/.test(c.waId) ? <div className="tiny faint">@{c.username}</div> : null}</td>
+                  <td className="mono">{contactHandle(c, c.channel)}{c.channel !== 'instagram' && c.username && /^\d+$/.test(c.waId) ? <div className="tiny faint">@{c.username}</div> : null}</td>
                   <td>{c.integration || c.bot ? <ChannelTag bot={c.bot} integration={c.integration} /> : <span className="faint small">—</span>}</td>
                   <td><span className="chips">{(c.tags ?? []).map((t) => <Tag key={t} name={t} />)}</span></td>
                   <td>{c.email ?? '—'}</td>
@@ -216,7 +216,7 @@ function RenameModal({ contact, onClose, onSaved }) {
       </div>
     }>
       <form id="rename-form" onSubmit={save} className="col">
-        <div className="row"><Avatar name={name || contact.waId} /><span className="mono">{fmtPhone(contact.waId, contact.username)}</span></div>
+        <div className="row"><Avatar name={name || contact.waId} src={contact.avatarUrl} channel={contact.channel === 'instagram' ? 'instagram' : null} /><span className="mono">{contactHandle(contact, contact.channel)}</span></div>
         <Field label="Nombre" hint="Es el nombre que verás en la bandeja y en los contactos. El cliente no lo ve.">
           <input className="input" autoFocus value={name} placeholder="Ej. María Pérez" maxLength={160} onChange={(e) => setName(e.target.value)} />
         </Field>
@@ -254,7 +254,7 @@ function ContactDetail({ id, onClose, onDelete }) {
 
   return (
     <Modal
-      title={c.name || fmtPhone(c.waId, c.username)}
+      title={c.name || contactHandle(c, c.channel)}
       onClose={onClose}
       footer={canWrite ? (
         <div className="row between" style={{ width: '100%' }}>
@@ -263,7 +263,7 @@ function ContactDetail({ id, onClose, onDelete }) {
         </div>
       ) : null}
     >
-      <div className="row"><Avatar name={c.name || c.username || c.waId} size="lg" /><div><div className="mono">{fmtPhone(c.waId, c.username)}</div><div className="tiny faint">{c.messageCount} mensajes · desde {fmtDateTime(c.createdAt)}</div></div></div>
+      <div className="row"><Avatar name={c.name || c.username || c.waId} size="lg" src={c.avatarUrl} channel={c.channel === 'instagram' ? 'instagram' : null} /><div><div className="mono">{contactHandle(c, c.channel)}</div><div className="tiny faint">{c.messageCount} mensajes · desde {fmtDateTime(c.createdAt)}</div></div></div>
       <Field label="Nombre"><input className="input" value={form.name} placeholder="Sin nombre" disabled={!canWrite} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></Field>
       <Field label="Correo"><input className="input" type="email" value={form.email} disabled={!canWrite} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} /></Field>
       <Field label="Etiquetas" hint="Separadas por coma"><input className="input" value={form.tags} disabled={!canWrite} onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))} /></Field>

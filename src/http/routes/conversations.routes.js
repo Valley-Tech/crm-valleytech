@@ -6,7 +6,10 @@ import logger from '../../lib/logger.js';
 import { asyncHandler } from '../../lib/http.js';
 import { notFound, badRequest, forbidden } from '../../lib/errors.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
-import { sendOutbound, serializeMessage } from '../../services/messaging.js';
+import { sendOutbound, serializeMessage, isWithinHumanAgentWindow } from '../../services/messaging.js';
+import env from '../../config/env.js';
+import { instagramMarkSeen, publicMediaUrl } from '../../instagram/send.js';
+import crypto from 'node:crypto';
 import {
   pauseBot,
   resumeBot,
@@ -35,6 +38,12 @@ function mediaTypeFor(mimeType = '') {
 const router = Router();
 router.use(requireAuth);
 
+/** Lo que la bandeja necesita de la cuenta/número del chat (v3.5: canal, @usuario y foto de Instagram). */
+const INTEGRATION_SELECT = { id: true, channel: true, displayPhoneNumber: true, verifiedName: true, active: true, username: true, avatarUrl: true };
+
+/** ¿El último mensaje es del cliente y nadie le ha respondido? (para "Esperando respuesta"). */
+const awaitingReply = (c) => Boolean(c.lastInboundAt && c.lastMessageAt && new Date(c.lastInboundAt).getTime() >= new Date(c.lastMessageAt).getTime() - 1000);
+
 /**
  * Toda consulta parte del tenant del token y del alcance del usuario (sus
  * números asignados). Nunca se acepta un tenant del cliente.
@@ -42,7 +51,7 @@ router.use(requireAuth);
 async function loadConversation(req) {
   const conversation = await prisma.conversation.findFirst({
     where: { id: req.params.id, tenantId: req.auth.tenantId, ...integrationWhere(req.auth.scope) },
-    include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true } } },
+    include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: INTEGRATION_SELECT } },
   });
   if (!conversation) throw notFound('Conversación no encontrada');
   return conversation;
@@ -55,12 +64,14 @@ async function loadConversation(req) {
 async function loadBots(tenantId, scope = { all: true }) {
   return prisma.botIntegration.findMany({
     where: { tenantId, active: true, ...botWhere(scope) },
-    select: { id: true, name: true, metaIntegrationId: true },
+    select: { id: true, name: true, metaIntegrationId: true, channel: true },
     orderBy: { createdAt: 'asc' },
   });
 }
 
 function botFor(conversation, bots = []) {
+  // Un bot de WhatsApp "para todos los números" no atiende Instagram (y al revés).
+  bots = bots.filter((b) => !b.channel || b.channel === (conversation.channel ?? 'whatsapp'));
   if (!bots.length) return null;
   const byNumber = conversation.integrationId ? bots.find((b) => b.metaIntegrationId === conversation.integrationId) : null;
   const forAll = bots.find((b) => !b.metaIntegrationId);
@@ -82,6 +93,12 @@ function serializeConversation(conversation, bots = []) {
     lastInboundAt: conversation.lastInboundAt,
     withinServiceWindow: isWithinServiceWindow(conversation),
     windowExpiresAt: windowExpiresAt(conversation),
+    // v3.5 · etiquetas de atención (IA / transferido / persona), prioridad y "esperando respuesta".
+    attention: conversation.attention ?? null,
+    attentionAt: conversation.attentionAt ?? null,
+    priority: Boolean(conversation.priority),
+    awaitingReply: awaitingReply(conversation),
+    humanAgentWindow: conversation.channel === 'instagram' && env.IG_HUMAN_AGENT ? isWithinHumanAgentWindow(conversation) : false,
     contact: conversation.contact
       ? {
           id: conversation.contact.id,
@@ -91,6 +108,8 @@ function serializeConversation(conversation, bots = []) {
           hasPhone: /^\d{6,15}$/.test(conversation.contact.waId ?? ''),
           name: conversation.contact.name,
           tags: conversation.contact.tags,
+          avatarUrl: conversation.contact.avatarUrl ?? null,
+          profile: conversation.contact.profile ?? null,
         }
       : null,
     assignedUser: conversation.assignedUser ?? null,
@@ -98,9 +117,12 @@ function serializeConversation(conversation, bots = []) {
     integration: conversation.integration
       ? {
           id: conversation.integration.id,
+          channel: conversation.integration.channel ?? 'whatsapp',
           displayPhoneNumber: conversation.integration.displayPhoneNumber,
           verifiedName: conversation.integration.verifiedName,
           active: conversation.integration.active,
+          username: conversation.integration.username ?? null,
+          avatarUrl: conversation.integration.avatarUrl ?? null,
         }
       : null,
     // Chatbot que atiende este chat (por el número), para mostrarlo en la bandeja.
@@ -125,6 +147,11 @@ const listQuery = z.object({
   stage: z.string().optional(),
   // id de un número de WhatsApp, o "none" para los chats sin número asignado.
   integrationId: z.string().optional(),
+  // v3.5: pestañas por canal y filtros tipo Business Suite.
+  channel: z.enum(['whatsapp', 'instagram']).optional(),
+  attention: z.enum(['ai', 'handoff', 'human']).optional(),
+  priority: z.coerce.boolean().optional(),
+  awaiting: z.coerce.boolean().optional(),
   q: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
   offset: z.coerce.number().int().min(0).default(0),
@@ -133,7 +160,7 @@ const listQuery = z.object({
 router.get(
   '/conversations',
   asyncHandler(async (req, res) => {
-    const { status, assignedUserId, unassigned, botActive, unread, stage, integrationId, q, limit, offset } = listQuery.parse(req.query);
+    const { status, assignedUserId, unassigned, botActive, unread, stage, integrationId, channel, attention, priority, awaiting, q, limit, offset } = listQuery.parse(req.query);
 
     if (integrationId && !canSeeIntegration(req.auth.scope, integrationId === 'none' ? null : integrationId)) {
       throw forbidden('Ese número no está entre los que administras');
@@ -148,6 +175,11 @@ router.get(
       ...(botActive !== undefined ? { botActive } : {}),
       ...(unread ? { unreadCount: { gt: 0 } } : {}),
       ...(stage ? { pipelineStage: stage } : {}),
+      ...(channel ? { channel } : {}),
+      ...(attention ? { attention } : {}),
+      ...(priority ? { priority: true } : {}),
+      // Esperando respuesta: el cliente escribió de último y el chat sigue abierto.
+      ...(awaiting ? { lastInboundAt: { not: null }, status: { not: 'closed' } } : {}),
       ...(q
         ? {
             contact: {
@@ -164,16 +196,17 @@ router.get(
     const [items, total, bots] = await Promise.all([
       prisma.conversation.findMany({
         where,
-        include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true } } },
+        include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: INTEGRATION_SELECT } },
         orderBy: [{ lastMessageAt: 'desc' }, { createdAt: 'desc' }],
-        take: limit,
-        skip: offset,
+        take: awaiting ? 300 : limit,
+        skip: awaiting ? 0 : offset,
       }),
       prisma.conversation.count({ where }),
       loadBots(req.auth.tenantId, req.auth.scope),
     ]);
 
-    res.json({ items: items.map((c) => serializeConversation(c, bots)), total, limit, offset });
+    const rows = awaiting ? items.filter(awaitingReply) : items;
+    res.json({ items: rows.map((c) => serializeConversation(c, bots)), total: awaiting ? rows.length : total, limit, offset });
   })
 );
 
@@ -188,21 +221,45 @@ router.get(
     const [integrations, bots, orphans] = await Promise.all([
       prisma.metaIntegration.findMany({
         where: { tenantId: req.auth.tenantId, ...metaIntegrationWhere(req.auth.scope) },
-        select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true, channel: true, wabaId: true },
+        select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true, channel: true, wabaId: true, username: true, avatarUrl: true },
         orderBy: { connectedAt: 'asc' },
       }),
       loadBots(req.auth.tenantId, req.auth.scope),
       // Los chats sin número solo los ve el superadmin (no se sabe de quién son).
       req.auth.scope.all ? prisma.conversation.count({ where: { tenantId: req.auth.tenantId, integrationId: null } }) : Promise.resolve(0),
     ]);
-    const forAll = bots.filter((b) => !b.metaIntegrationId).map((b) => ({ id: b.id, name: b.name }));
+    const forAll = bots.filter((b) => !b.metaIntegrationId);
     res.json({
       items: integrations.map((i) => ({
         ...i,
-        bots: [...bots.filter((b) => b.metaIntegrationId === i.id).map((b) => ({ id: b.id, name: b.name })), ...forAll],
+        bots: [...bots.filter((b) => b.metaIntegrationId === i.id), ...forAll.filter((b) => (b.channel ?? 'whatsapp') === (i.channel ?? 'whatsapp'))].map((b) => ({ id: b.id, name: b.name })),
       })),
-      botsForAll: forAll,
+      botsForAll: forAll.map((b) => ({ id: b.id, name: b.name, channel: b.channel })),
       withoutNumber: orphans,
+    });
+  })
+);
+
+/**
+ * v3.5 · Contadores de las pestañas de la bandeja (Todos · WhatsApp · Instagram)
+ * y de los filtros rápidos: chats no leídos, transferidos por la IA y prioritarios.
+ */
+router.get(
+  '/inbox/counts',
+  asyncHandler(async (req, res) => {
+    const base = { tenantId: req.auth.tenantId, ...integrationWhere(req.auth.scope), status: { not: 'closed' } };
+    const [unreadByChannel, handoff, priority, ai] = await Promise.all([
+      prisma.conversation.groupBy({ by: ['channel'], where: { ...base, unreadCount: { gt: 0 } }, _count: { _all: true } }),
+      prisma.conversation.count({ where: { ...base, attention: 'handoff' } }),
+      prisma.conversation.count({ where: { ...base, priority: true } }),
+      prisma.conversation.count({ where: { ...base, attention: 'ai' } }),
+    ]);
+    const unread = Object.fromEntries(unreadByChannel.map((r) => [r.channel, r._count._all]));
+    res.json({
+      unread: { all: Object.values(unread).reduce((a, b) => a + b, 0), whatsapp: unread.whatsapp ?? 0, instagram: unread.instagram ?? 0 },
+      handoff,
+      priority,
+      ai,
     });
   })
 );
@@ -268,7 +325,7 @@ router.post(
     const updated = await prisma.conversation.update({
       where: { id: conversation.id },
       data: { lastMessagePreview: null, unreadCount: 0 },
-      include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true } } },
+      include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: INTEGRATION_SELECT } },
     });
 
     await recordAudit({
@@ -358,6 +415,7 @@ router.get(
       },
       orderBy: { createdAt: 'desc' },
       take: limit,
+      include: { sentByUser: { select: { name: true } } },
     });
 
     // Se devuelven en orden cronológico, que es como los pinta la bandeja.
@@ -406,6 +464,42 @@ router.post(
 );
 
 /**
+ * v3.5 · Responder un comentario de Instagram desde la bandeja:
+ *   private=false → respuesta pública debajo del comentario.
+ *   private=true  → respuesta privada por DM (Meta permite una por comentario, hasta 7 días).
+ */
+router.post(
+  '/conversations/:id/messages/:messageId/comment-reply',
+  requireRole('agent'),
+  asyncHandler(async (req, res) => {
+    const conversation = await loadConversation(req);
+    const { text, private: isPrivate = false } = z.object({ text: z.string().trim().min(1).max(1000), private: z.boolean().optional() }).parse(req.body);
+    const comment = await prisma.message.findFirst({ where: { id: req.params.messageId, conversationId: conversation.id, type: 'comment' } });
+    if (!comment) throw notFound('Comentario no encontrado');
+    const commentId = comment.content?.comment?.id;
+    if (!commentId) throw badRequest('El comentario no tiene id de Instagram');
+    if (isPrivate) {
+      if (Date.now() - new Date(comment.createdAt).getTime() > 7 * 24 * 60 * 60 * 1000) throw badRequest('Instagram solo permite responder por privado hasta 7 días después del comentario.');
+      if (comment.content?.privateReplyAt) throw badRequest('Ya respondiste este comentario por privado: Instagram permite una sola respuesta privada por comentario.');
+    }
+
+    const created = await sendOutbound({
+      tenantId: req.auth.tenantId,
+      conversationId: conversation.id,
+      message: { type: 'comment_reply', commentId, text, private: isPrivate, replyTo: comment.id },
+      source: 'agent',
+      userId: req.auth.userId,
+    });
+    await prisma.message.update({
+      where: { id: comment.id },
+      data: { content: { ...comment.content, [isPrivate ? 'privateReplyAt' : 'publicReplyAt']: new Date().toISOString() } },
+    });
+    if (conversation.botActive) await pauseBot({ tenantId: req.auth.tenantId, conversationId: conversation.id });
+    res.status(201).json(serializeMessage(created));
+  })
+);
+
+/**
  * Enviar un archivo: se sube a Meta (que devuelve un media id) y luego se
  * envía como mensaje de imagen/video/audio/documento con ese id.
  */
@@ -418,7 +512,30 @@ router.post(
     if (!req.file) throw badRequest('Adjunta un archivo en el campo "file"');
 
     const integration = await resolveIntegration(conversation);
-    if (!integration) throw badRequest('Este cliente no tiene un número de WhatsApp activo');
+    if (!integration) throw badRequest(conversation.channel === 'instagram' ? 'Este chat no tiene una cuenta de Instagram activa' : 'Este cliente no tiene un número de WhatsApp activo');
+
+    // v3.5 · Instagram no recibe archivos subidos: se guarda en el CRM y Meta lo
+    // descarga desde un enlace firmado. El mensaje nace con el archivo ya guardado.
+    if (integration.channel === 'instagram') {
+      const igType = mediaTypeFor(req.file.mimetype);
+      if (igType === 'document' && req.file.mimetype !== 'application/pdf') throw badRequest('Instagram solo acepta fotos, videos, audios y PDF.');
+      const id = crypto.randomUUID();
+      const ext = req.file.originalname.includes('.') ? '.' + req.file.originalname.split('.').pop() : '';
+      const key = `${req.auth.tenantId}/${id}${ext}`;
+      await putObject(key, req.file.buffer, req.file.mimetype);
+      const media = { link: publicMediaUrl(id), ...(req.body?.caption ? { caption: String(req.body.caption) } : {}) };
+      const created = await sendOutbound({
+        tenantId: req.auth.tenantId,
+        conversationId: conversation.id,
+        message: { type: igType, media },
+        source: 'agent',
+        userId: req.auth.userId,
+        messageId: id,
+        extra: { mediaStorageKey: key, mediaMimeType: req.file.mimetype, mediaFilename: req.file.originalname, mediaSizeBytes: req.file.size },
+      });
+      if (conversation.botActive) await pauseBot({ tenantId: req.auth.tenantId, conversationId: conversation.id });
+      return res.status(201).json(serializeMessage(created));
+    }
 
     const type = mediaTypeFor(req.file.mimetype);
     const { mediaId } = await uploadMedia({
@@ -470,6 +587,7 @@ router.post(
 // ---------------------------------------------------------------------------
 const patchSchema = z.object({
   status: z.enum(['open', 'pending', 'closed']).optional(),
+  priority: z.boolean().optional(),
   pipelineStage: z.string().min(1).max(60).optional(),
   assignedUserId: z.string().uuid().nullable().optional(),
 });
@@ -496,7 +614,7 @@ router.patch(
     const updated = await prisma.conversation.update({
       where: { id: req.params.id },
       data,
-      include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true } } },
+      include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: INTEGRATION_SELECT } },
     });
 
     await recordAudit({
@@ -527,7 +645,7 @@ router.post(
     const updated = await prisma.conversation.update({
       where: { id: req.params.id },
       data: { unreadCount: 0 },
-      include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true } } },
+      include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: INTEGRATION_SELECT } },
     });
     res.json(await serializeFull(req.auth.tenantId, updated, req.auth.scope));
 
@@ -538,7 +656,9 @@ router.post(
         orderBy: { createdAt: 'desc' },
       });
       const integration = lastInbound ? await resolveIntegration(conversation) : null;
-      if (lastInbound && integration) {
+      if (lastInbound && integration?.channel === 'instagram') {
+        await instagramMarkSeen({ integration, contact: conversation.contact });
+      } else if (lastInbound && integration) {
         await markAsRead({
           phoneNumberId: integration.phoneNumberId,
           accessToken: metaCredentials(integration),
@@ -548,6 +668,22 @@ router.post(
     } catch (err) {
       logger.debug({ err: err.message }, 'No se pudo marcar como leído en Meta');
     }
+  })
+);
+
+/** v3.5 · "Marcar como no leído" (como en Business Suite): vuelve a resaltar el chat en la bandeja. */
+router.post(
+  '/conversations/:id/unread',
+  asyncHandler(async (req, res) => {
+    await loadConversation(req);
+    const updated = await prisma.conversation.update({
+      where: { id: req.params.id },
+      data: { unreadCount: 1 },
+      include: { contact: true, assignedUser: { select: { id: true, name: true } }, integration: { select: INTEGRATION_SELECT } },
+    });
+    const serialized = await serializeFull(req.auth.tenantId, updated, req.auth.scope);
+    await publishEvent({ tenantId: req.auth.tenantId, conversationId: updated.id, type: 'conversation:updated', payload: serialized });
+    res.json(serialized);
   })
 );
 
@@ -645,7 +781,7 @@ router.get(
             where: integrationWhere(req.auth.scope),
             orderBy: [{ lastMessageAt: 'desc' }, { createdAt: 'desc' }],
             take: 1,
-            select: { id: true, integrationId: true, integration: { select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true } } },
+            select: { id: true, integrationId: true, integration: { select: INTEGRATION_SELECT } },
           },
         },
       }),
@@ -679,7 +815,7 @@ router.get(
           where: integrationWhere(req.auth.scope),
           orderBy: { createdAt: 'desc' },
           take: 20,
-          select: { id: true, status: true, pipelineStage: true, lastMessageAt: true, lastMessagePreview: true, createdAt: true, integrationId: true, integration: { select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true } } },
+          select: { id: true, status: true, pipelineStage: true, lastMessageAt: true, lastMessagePreview: true, createdAt: true, integrationId: true, integration: { select: INTEGRATION_SELECT } },
         },
       },
     });

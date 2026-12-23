@@ -3,7 +3,7 @@ import { get, post, patch, del } from '../api.js';
 import { useAuth, useToast, isSuperAdmin } from '../store.jsx';
 import { useRouter } from '../router.jsx';
 import { Badge, Button, Empty, Field, Loading, Modal, Switch, fmtDateTime } from '../components/ui.jsx';
-import { I } from '../components/Icons.jsx';
+import { I, ChannelIcon } from '../components/Icons.jsx';
 
 export default function Bots() {
   const { user } = useAuth();
@@ -45,7 +45,7 @@ function OwnerBots() {
             <tbody>
               {items.map((b) => (
                 <tr key={b.id}>
-                  <td><strong>{b.name}</strong> <Badge>{b.channel}</Badge></td>
+                  <td><strong>{b.name}</strong> <span className="row" style={{ display: "inline-flex", gap: 4, verticalAlign: "-2px" }}><ChannelIcon channel={b.channel} size={13} /><Badge>{b.channel === "instagram" ? "Instagram" : "WhatsApp"}</Badge></span></td>
                   <td>{b.integration ? <><span className="mono">{b.integration.displayPhoneNumber}</span><div className="tiny faint">{b.integration.verifiedName}</div></> : <span className="faint">todos los números</span>}</td>
                   <td>{b.active ? <Badge tone="ok">activo</Badge> : <Badge tone="crit">inactivo</Badge>}</td>
                   <td><span className="row"><Switch on={b.aiEnabled} onChange={(v) => toggleAi(b, v)} />{b.aiEnabled ? <Badge tone="ok">activa</Badge> : <Badge>apagada</Badge>}</span></td>
@@ -77,7 +77,7 @@ function AdminBots() {
   const numberLabel = (id) => {
     if (!id) return 'todos los números';
     const n = numbers.find((x) => x.id === id);
-    return n ? `${n.displayPhoneNumber || n.phoneNumberId} · ${n.verifiedName || ''}` : id;
+    return n ? `${n.channel === 'instagram' ? 'Instagram ' : ''}${n.displayPhoneNumber || n.phoneNumberId} · ${n.verifiedName || ''}` : id;
   };
   async function assign(bot, metaIntegrationId) {
     try { const u = await patch(`/api/bots/${bot.id}`, { metaIntegrationId: metaIntegrationId || null }); setItems((l) => l.map((b) => (b.id === u.id ? u : b))); } catch (err) { toast(err.message, { error: true }); }
@@ -111,12 +111,12 @@ function AdminBots() {
             <tbody>
               {items.map((b) => (
                 <tr key={b.id}>
-                  <td>{b.name} <Badge>{b.channel}</Badge></td>
+                  <td>{b.name} <span className="row" style={{ display: "inline-flex", gap: 4, verticalAlign: "-2px" }}><ChannelIcon channel={b.channel} size={13} /><Badge>{b.channel === "instagram" ? "Instagram" : "WhatsApp"}</Badge></span></td>
                   <td className="mono small">{b.engine === 'native' ? <Badge tone="ok">motor nativo (CRM)</Badge> : b.endpointUrl}</td>
                   <td>
                     <select className="input small" value={b.metaIntegrationId ?? ''} onChange={(e) => assign(b, e.target.value)} title={numberLabel(b.metaIntegrationId)}>
                       <option value="">Todos los números</option>
-                      {numbers.map((n) => <option key={n.id} value={n.id}>{n.displayPhoneNumber || n.phoneNumberId} · {n.verifiedName || ''}</option>)}
+                      {numbers.filter((n) => (n.channel ?? 'whatsapp') === (b.channel ?? 'whatsapp')).map((n) => <option key={n.id} value={n.id}>{n.displayPhoneNumber || n.phoneNumberId} · {n.verifiedName || ''}</option>)}
                     </select>
                   </td>
                   <td><span className="row"><Button size="sm" onClick={() => navigate(`/bots/${b.id}/ai`)} title="Instrucciones, preguntas frecuentes, archivos y sitios web">{b.aiEnabled ? <Badge tone="ok">activa</Badge> : <Badge>apagada</Badge>} Conocimiento</Button><Button size="sm" onClick={() => navigate(`/bots/${b.id}/agent`)} title="Motor nativo: bienvenida, catálogo, pedidos, horario, asesor y consola">Agente IA</Button></span></td>
@@ -160,17 +160,23 @@ function BotModal({ numbers, onClose, onDone }) {
     <Modal title="Registrar chatbot" onClose={onClose}>
       <form className="col" style={{ gap: 12 }} onSubmit={submit}>
         <Field label="Nombre"><input className="input" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required minLength={2} /></Field>
+        <Field label="Canal" hint="Instagram: el bot recibe los mensajes directos y comentarios de la cuenta conectada en Cuentas de Instagram.">
+          <select className="input" value={form.channel} onChange={(e) => setForm((f) => ({ ...f, channel: e.target.value, metaIntegrationId: '', engine: e.target.value === 'instagram' ? 'external' : f.engine }))}>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="instagram">Instagram</option>
+          </select>
+        </Field>
         <Field label="Motor" hint="Nativo: el CRM atiende el número con reglas + IA (sin servidor propio). Externo: tu bot recibe los eventos por el Bot Gateway.">
           <select className="input" value={form.engine} onChange={(e) => setForm((f) => ({ ...f, engine: e.target.value }))}>
-            <option value="native">Nativo (CRM + IA)</option>
+            <option value="native" disabled={form.channel === 'instagram'}>Nativo (CRM + IA){form.channel === 'instagram' ? ' — solo WhatsApp' : ''}</option>
             <option value="external">Externo (Bot Gateway)</option>
           </select>
         </Field>
         {form.engine === 'external' ? <Field label="URL del endpoint" hint="Debe ser https y responder 200 rápido"><input className="input mono" type="url" value={form.endpointUrl} onChange={(e) => setForm((f) => ({ ...f, endpointUrl: e.target.value }))} required /></Field> : null}
-        <Field label="Número que atiende" hint="El bot solo recibirá los mensajes de ese número.">
+        <Field label={form.channel === 'instagram' ? 'Cuenta que atiende' : 'Número que atiende'} hint={form.channel === 'instagram' ? 'El bot solo recibirá los mensajes y comentarios de esa cuenta.' : 'El bot solo recibirá los mensajes de ese número.'}>
           <select className="input" value={form.metaIntegrationId} onChange={(e) => setForm((f) => ({ ...f, metaIntegrationId: e.target.value }))}>
-            <option value="">Todos los números</option>
-            {numbers.map((n) => <option key={n.id} value={n.id}>{n.displayPhoneNumber || n.phoneNumberId} · {n.verifiedName || ''}</option>)}
+            <option value="">{form.channel === 'instagram' ? 'Todas las cuentas de Instagram' : 'Todos los números'}</option>
+            {numbers.filter((n) => (n.channel ?? 'whatsapp') === form.channel).map((n) => <option key={n.id} value={n.id}>{n.displayPhoneNumber || n.phoneNumberId} · {n.verifiedName || ''}</option>)}
           </select>
         </Field>
         <div className="row end"><Button variant="primary" type="submit" loading={busy}>Registrar</Button></div>

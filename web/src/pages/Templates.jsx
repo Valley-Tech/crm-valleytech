@@ -29,7 +29,7 @@ export default function Templates() {
 
   useEffect(() => {
     get('/api/inbox/channels').then((d) => {
-      const list = d.items.filter((n) => n.active);
+      const list = d.items.filter((n) => n.active && (n.channel ?? 'whatsapp') === 'whatsapp');
       setNumbers(list);
       // Con un solo número (caso típico de un dueño) se selecciona solo.
       if (list.length === 1) setNumberId(list[0].id);

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import axios from 'axios';
 import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
 import { downloadMedia } from '../whatsapp/media.js';
@@ -42,7 +43,10 @@ export async function fetchAndStoreMedia(message, conversation) {
   const integration = await resolveIntegration(conversation ?? message.conversation);
   if (!integration) throw Object.assign(new Error('La conversación no tiene un número de WhatsApp activo para descargar el archivo'), { code: 'no_integration' });
 
-  const file = await downloadMedia(message.mediaId, metaCredentials(integration));
+  // Instagram no tiene ids de medios: el webhook trae una URL temporal del CDN.
+  const file = message.channel === 'instagram'
+    ? await downloadInstagramMedia(message)
+    : await downloadMedia(message.mediaId, metaCredentials(integration));
   let buffer = file.buffer;
   let mimeType = baseMime(file.mimeType) || baseMime(message.mediaMimeType) || 'application/octet-stream';
 
@@ -66,6 +70,16 @@ export async function fetchAndStoreMedia(message, conversation) {
   });
 
   return { buffer, mimeType, key };
+}
+
+/** Descarga el adjunto de Instagram desde la URL del webhook (caduca: se baja al recibirlo). */
+async function downloadInstagramMedia(message) {
+  const c = message.content ?? {};
+  const url = c[message.type]?.link ?? c.link ?? null;
+  if (!url) throw Object.assign(new Error('El mensaje de Instagram no trae la URL del archivo'), { code: 'no_media_id' });
+  const response = await axios.get(url, { responseType: 'arraybuffer', timeout: 60000, maxContentLength: 50 * 1024 * 1024 });
+  const buffer = Buffer.from(response.data);
+  return { buffer, mimeType: response.headers['content-type'], sizeBytes: buffer.length };
 }
 
 /**

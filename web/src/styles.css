@@ -573,3 +573,125 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .failure-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .failure-occ { padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; }
 .failure-occ details summary { cursor: pointer; color: var(--ink-soft); margin-top: 4px; }
+
+/* ============================================================================
+   v3.5 · Bandeja multicanal (WhatsApp + Instagram) estilo Business Suite
+   ========================================================================== */
+:root {
+  --ig-1: #f58529; --ig-2: #dd2a7b; --ig-3: #8134af; --ig-4: #515bd4;
+  --ig-grad: linear-gradient(135deg, var(--ig-1), var(--ig-2) 45%, var(--ig-3) 75%, var(--ig-4));
+  --ai: #6d28d9; --ai-soft: #ede7fb;
+  --handoff: #b45309; --handoff-soft: #fdf0dc;
+  --human: #1d4ed8; --human-soft: #e2eafc;
+  --bubble-ig-out: #efe6fd;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --ai: #c4b5fd; --ai-soft: #2a2140; --handoff: #f2b366; --handoff-soft: #3a2a12; --human: #9db8f5; --human-soft: #18243d; --bubble-ig-out: #2b2340; }
+}
+:root[data-theme="dark"] { --ai: #c4b5fd; --ai-soft: #2a2140; --handoff: #f2b366; --handoff-soft: #3a2a12; --human: #9db8f5; --human-soft: #18243d; --bubble-ig-out: #2b2340; }
+
+/* Avatar con foto y logo del canal en la esquina */
+.avatar { position: relative; background: hsl(var(--h, 150) 22% 88%); color: hsl(var(--h, 150) 30% 28%); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .avatar { background: hsl(var(--h, 150) 16% 22%); color: hsl(var(--h, 150) 30% 78%); } }
+.avatar.photo { background: var(--sunk-2); }
+.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.avatar-chan { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; box-shadow: 0 0 0 2px var(--surface); }
+.avatar.lg .avatar-chan { width: 20px; height: 20px; right: -2px; bottom: -2px; }
+.conv .avatar { width: 40px; height: 40px; }
+
+/* Pestañas de canal */
+.channel-tabs { display: flex; gap: 4px; background: var(--sunk); padding: 3px; border-radius: 10px; }
+.ctab { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font: inherit; font-size: 0.8rem; font-weight: 500; color: var(--ink-soft); background: none; border: 0; border-radius: 8px; padding: 6px 4px; cursor: pointer; white-space: nowrap; }
+.ctab > span:not(.ctab-count) { overflow: hidden; text-overflow: ellipsis; }
+.ctab:hover { color: var(--ink); }
+.ctab.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 600; }
+.ctab-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--crit); color: #fff; font-size: 0.68rem; font-weight: 700; display: inline-grid; place-items: center; }
+
+/* Filtros */
+.filter-row { display: flex; align-items: flex-start; gap: 4px; }
+.filter-row .chips { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.filter-row .chips::-webkit-scrollbar { display: none; }
+.filter-row .chip { flex: none; white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; }
+.chip svg { width: 13px; height: 13px; }
+.chip-count { min-width: 16px; padding: 0 4px; border-radius: 99px; background: var(--sunk-2); color: var(--ink); font-size: 0.68rem; font-weight: 700; text-align: center; }
+.chip.active .chip-count { background: rgba(255,255,255,.25); color: inherit; }
+.chip.hot:not(.active) { border-color: var(--handoff); color: var(--handoff); }
+
+/* Etiquetas de atención */
+.att { display: inline-flex; align-items: center; gap: 4px; font-size: 0.7rem; font-weight: 600; padding: 2px 8px 2px 6px; border-radius: 99px; white-space: nowrap; line-height: 1.45; }
+.att svg { width: 12px; height: 12px; flex: none; }
+.att-ai { background: var(--ai-soft); color: var(--ai); }
+.att-handoff { background: var(--handoff-soft); color: var(--handoff); }
+.att-human { background: var(--human-soft); color: var(--human); }
+.wait { display: inline-flex; align-items: center; gap: 3px; font-size: 0.7rem; color: var(--ink-faint); white-space: nowrap; }
+.wait svg { width: 12px; height: 12px; }
+.wait.warn { color: var(--warn); font-weight: 600; } .wait.crit { color: var(--crit); font-weight: 700; }
+.conv .prio, .prio-btn.on { color: #e0a100; }
+.conv .prio { display: inline-flex; margin-right: 4px; vertical-align: -2px; } .conv .prio svg { width: 13px; height: 13px; }
+.prio-btn svg { width: 18px; height: 18px; }
+.assign-select { flex: none; max-width: 190px; font: inherit; font-size: 0.74rem; font-weight: 600; color: var(--human); background: var(--human-soft); border: 0; border-radius: 99px; padding: 2px 6px 2px 8px; cursor: pointer; }
+.thread-head .thread-title { min-width: 180px; }
+.thread-name { font-weight: 600; min-width: 0; }
+.handoff-notice { background: var(--handoff-soft); color: var(--handoff); }
+.handoff-notice svg { width: 15px; height: 15px; vertical-align: -3px; }
+
+/* Burbujas: quién respondió, Instagram, comentarios, reacciones */
+.msg { position: relative; }
+.msg .who { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; margin-right: auto; }
+.msg .who svg { width: 11px; height: 11px; }
+.msg .who.ai { color: var(--ai); } .msg .who.human { color: var(--human); }
+.msg.outbound .meta { justify-content: flex-start; }
+.msg.outbound .meta > span:not(.who):first-of-type { margin-left: auto; }
+.ig-thread .msg.outbound { background: var(--bubble-ig-out); border-color: transparent; }
+.msg.comment { border-left: 3px solid var(--ig-2); background: var(--surface); }
+.ig-kicker { display: flex; align-items: center; gap: 5px; font-size: 0.74rem; font-weight: 600; color: var(--ink-faint); margin-bottom: 4px; }
+.ig-kicker svg { width: 13px; height: 13px; }
+.ig-comment-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.ig-comment-actions .btn svg { width: 14px; height: 14px; }
+.msg img.media.story { max-height: 260px; border-radius: 10px; }
+.msg-reactions { position: absolute; bottom: -10px; right: 10px; background: var(--surface); border: 1px solid var(--rule); border-radius: 99px; padding: 0 6px; font-size: 0.8rem; box-shadow: var(--shadow); }
+.msg.inbound .msg-reactions { right: auto; left: 10px; }
+.msg.deleted > div:not(.deleted-note):not(.meta) { text-decoration: line-through; opacity: .55; }
+.deleted-note { display: flex; align-items: center; gap: 5px; font-size: 0.74rem; color: var(--crit); margin-bottom: 4px; }
+.deleted-note svg { width: 13px; height: 13px; }
+
+/* Panel: perfil de Instagram */
+.ig-profile h4 { display: flex; align-items: center; gap: 6px; }
+.ig-stats { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 0.82rem; }
+
+/* Modal de respuesta a comentarios */
+.quote { border-left: 3px solid var(--ig-2); background: var(--sunk); border-radius: 6px; padding: 8px 12px; }
+.seg { display: flex; gap: 4px; background: var(--sunk); padding: 3px; border-radius: 10px; }
+.seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; font-size: 0.86rem; border: 0; background: none; padding: 8px; border-radius: 8px; color: var(--ink-soft); cursor: pointer; }
+.seg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
+.seg button:disabled { opacity: .45; cursor: not-allowed; }
+.seg svg { width: 15px; height: 15px; }
+
+/* Página "Cuentas de Instagram" */
+.ig-hero { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; padding: 18px 20px; border-radius: 12px; color: #fff; background: var(--ig-grad); }
+.ig-hero h2 { color: #fff; } .ig-hero p { color: rgba(255,255,255,.9); margin-top: 4px; max-width: 60ch; }
+.ig-hero .btn { background: #fff; color: #8134af; border-color: transparent; font-weight: 600; }
+.ig-hero .btn.ig-hero-alt { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.7); }
+.ig-hero .btn.ig-hero-alt:hover { background: rgba(255,255,255,.15); }
+.ig-hero-logo { width: 52px; height: 52px; border-radius: 14px; background: rgba(255,255,255,.18); display: grid; place-items: center; }
+.ig-account { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--rule); }
+.ig-account:last-child { border-bottom: 0; }
+.ig-account .fields { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.copy-row { display: grid; grid-template-columns: 180px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--rule); }
+.copy-row:last-child { border-bottom: 0; }
+.copy-row .input { font-family: var(--mono); font-size: 0.8rem; }
+.steps { counter-reset: step; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 28px 1fr; gap: 10px; font-size: 0.9rem; color: var(--ink-soft); }
+.steps li::before { content: counter(step); width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 0.8rem; display: grid; place-items: center; }
+.check-list { display: flex; flex-direction: column; gap: 8px; }
+.check-item { display: grid; grid-template-columns: 22px 1fr; gap: 8px; font-size: 0.88rem; }
+.check-item .dot { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 0.7rem; font-weight: 700; margin-top: 2px; }
+.check-item .dot.ok { background: var(--ok); } .check-item .dot.bad { background: var(--crit); }
+@media (max-width: 860px) {
+  .ig-hero { grid-template-columns: 1fr; }
+  .ig-account { grid-template-columns: auto 1fr; }
+  .ig-account > :last-child { grid-column: 1 / -1; }
+  .copy-row { grid-template-columns: 1fr; }
+  .assign-select { display: none; }
+}

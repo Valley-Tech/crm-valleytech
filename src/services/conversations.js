@@ -55,19 +55,41 @@ export async function findOpenConversation({ tenantId, contactId, channel, integ
   return prisma.conversation.findFirst({ where: open, orderBy: { lastMessageAt: 'desc' } });
 }
 
-/** Actualiza los campos que la bandeja necesita para ordenar y previsualizar. */
-export async function touchConversation({ conversationId, direction, preview, occurredAt = new Date() }) {
+/**
+ * Quién atiende el chat (etiquetas de la bandeja, como en Business Suite):
+ *   bot → "ai" (Respondido por la IA) · agente o eco de la app → "human" ·
+ *   el bot pide un humano → "handoff" (Transferido por la IA, el cliente espera).
+ */
+export const ATTENTION_BY_SOURCE = { bot: 'ai', agent: 'human', smb_echo: 'human' };
+
+/**
+ * Actualiza los campos que la bandeja necesita para ordenar y previsualizar.
+ * `opensWindow: false` para lo que no abre la ventana de 24 h (comentarios de Instagram).
+ * `attention`: etiqueta de quién atiende (ai | human | handoff), si cambió.
+ */
+export async function touchConversation({ conversationId, direction, preview, occurredAt = new Date(), opensWindow = true, attention = null }) {
   const data = {
     lastMessageAt: occurredAt,
     lastMessagePreview: preview?.slice(0, 280) ?? null,
   };
 
   if (direction === 'inbound') {
-    data.lastInboundAt = occurredAt;
+    if (opensWindow) data.lastInboundAt = occurredAt;
     data.unreadCount = { increment: 1 };
+  }
+  if (attention) {
+    data.attention = attention;
+    data.attentionAt = occurredAt;
   }
 
   return prisma.conversation.update({ where: { id: conversationId }, data });
+}
+
+/** Cambia la etiqueta de atención y avisa a la bandeja en tiempo real. */
+export async function setAttention({ tenantId, conversationId, attention, at = new Date() }) {
+  const conversation = await prisma.conversation.update({ where: { id: conversationId }, data: { attention, attentionAt: at } });
+  await publishEvent({ tenantId, conversationId, type: 'conversation:updated', payload: { id: conversationId, attention, attentionAt: at } });
+  return conversation;
 }
 
 /** Minutos de inactividad que aplican a una conversación (ajuste del número, o el global). */
@@ -91,20 +113,27 @@ export async function resumeMinutesFor(conversation) {
  * Si pasan `minutes` sin que nadie escriba, el bot retoma el hilo solo
  * (barrido del worker + comprobación al llegar el siguiente mensaje).
  */
-export async function pauseBot({ tenantId, conversationId, minutes, reason = 'agent_takeover' }) {
+export async function pauseBot({ tenantId, conversationId, minutes, reason = 'agent_takeover', handoff: forceHandoff = false }) {
   const current = await prisma.conversation.findUnique({ where: { id: conversationId }, select: { id: true, integrationId: true, status: true } });
   const idle = minutes ?? (await resumeMinutesFor(current));
   const until = new Date(Date.now() + idle * 60 * 1000);
+  // El bot pidió un humano: la bandeja muestra "Transferido por la IA" hasta que alguien responda.
+  const handoff = forceHandoff || reason === 'bot_handoff' || reason === 'agent_handoff' || reason === 'handoff';
   const conversation = await prisma.conversation.update({
     where: { id: conversationId },
-    data: { botActive: false, botPausedUntil: until, ...(current?.status === 'closed' ? {} : { status: 'pending' }) },
+    data: {
+      botActive: false,
+      botPausedUntil: until,
+      ...(current?.status === 'closed' ? {} : { status: 'pending' }),
+      ...(handoff ? { attention: 'handoff', attentionAt: new Date() } : {}),
+    },
   });
 
   await publishEvent({
     tenantId,
     conversationId,
     type: 'conversation:updated',
-    payload: { id: conversationId, botActive: false, botPausedUntil: until, status: conversation.status, reason },
+    payload: { id: conversationId, botActive: false, botPausedUntil: until, status: conversation.status, reason, ...(handoff ? { attention: 'handoff', attentionAt: conversation.attentionAt } : {}) },
   });
 
   return conversation;

@@ -37,4 +37,43 @@ export const I = {
   menu: () => <svg {...base}><path d="M4 7h16M4 12h16M4 17h16" /></svg>,
   archive: () => <svg {...base}><path d="M3 5h18v4H3z" /><path d="M5 9v10h14V9" /><path d="M10 13h4" /></svg>,
   checkSquare: () => <svg {...base}><rect x="4" y="4" width="16" height="16" rx="3" /><path d="m8 12 3 3 5-6" /></svg>,
+  // v3.5 · canales y etiquetas de atención
+  instagram: () => <svg {...base}><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.3" cy="6.7" r="1" fill="currentColor" stroke="none" /></svg>,
+  whatsapp: () => <svg {...base}><path d="M3.5 20.5 5 16a8.5 8.5 0 1 1 3.2 3.1z" /><path d="M9 8.5c0 3.3 3.2 6.5 6.5 6.5l1-1.6-2-1-1 .8a5 5 0 0 1-2.7-2.7l.8-1-1-2z" /></svg>,
+  sparkle: () => <svg {...base}><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg>,
+  handoff: () => <svg {...base}><path d="M7 11V6.5a1.5 1.5 0 0 1 3 0V11" /><path d="M10 10V5a1.5 1.5 0 0 1 3 0v5" /><path d="M13 10V6.5a1.5 1.5 0 0 1 3 0V13" /><path d="M7 11a1.5 1.5 0 0 0-3 0v2a8 8 0 0 0 8 8h1a6 6 0 0 0 6-6v-4.5a1.5 1.5 0 0 0-3 0" /></svg>,
+  star: () => <svg {...base}><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /></svg>,
+  starFill: () => <svg {...base} fill="currentColor"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /></svg>,
+  filter: () => <svg {...base}><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z" /></svg>,
+  clock: () => <svg {...base}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>,
+  reply: () => <svg {...base}><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 6 6v5" /></svg>,
+  lock: () => <svg {...base}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>,
+  link: () => <svg {...base}><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>,
+  mailUnread: () => <svg {...base}><rect x="3" y="6" width="15" height="13" rx="2" /><path d="m3 8 7.5 5L18 8" /><circle cx="19" cy="5" r="2.5" fill="currentColor" stroke="none" /></svg>,
 };
+
+/** Logotipo de canal a color (para avatares y pestañas). */
+export function ChannelIcon({ channel, size = 14 }) {
+  if (channel === 'instagram') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-label="Instagram" role="img">
+        <defs>
+          <radialGradient id="ig-grad" cx="30%" cy="107%" r="150%">
+            <stop offset="0%" stopColor="#fdf497" /><stop offset="5%" stopColor="#fdf497" /><stop offset="45%" stopColor="#fd5949" /><stop offset="60%" stopColor="#d6249f" /><stop offset="90%" stopColor="#285AEB" />
+          </radialGradient>
+        </defs>
+        <rect x="1" y="1" width="22" height="22" rx="6.5" fill="url(#ig-grad)" />
+        <rect x="6" y="6" width="12" height="12" rx="3.6" fill="none" stroke="#fff" strokeWidth="1.9" />
+        <circle cx="12" cy="12" r="2.9" fill="none" stroke="#fff" strokeWidth="1.9" />
+        <circle cx="16.4" cy="7.6" r="0.95" fill="#fff" />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-label="WhatsApp" role="img">
+      <circle cx="12" cy="12" r="11.5" fill="#25D366" />
+      <path d="M6.2 17.9 7 15a6.3 6.3 0 1 1 2.4 2.3z" fill="none" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M9.6 9.3c.1 2.6 2.4 4.9 5 5.1l.8-1-1.4-.8-.7.5a3.7 3.7 0 0 1-2-2l.5-.7-.8-1.4z" fill="#fff" />
+    </svg>
+  );
+}

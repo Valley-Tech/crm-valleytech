@@ -57,9 +57,12 @@ export function buildBotEvent({ event, tenant, conversation, contact, message, i
       : null,
     integration: integration
       ? {
+          channel: integration.channel ?? 'whatsapp',
+          // En Instagram: ID de la cuenta profesional y "@usuario".
           phoneNumberId: integration.phoneNumberId,
           displayPhoneNumber: integration.displayPhoneNumber,
           wabaId: integration.wabaId,
+          username: integration.username ?? null,
         }
       : null,
   };

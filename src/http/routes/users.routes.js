@@ -118,7 +118,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const integrations = await prisma.metaIntegration.findMany({
       where: { tenantId: req.auth.tenantId, ...metaIntegrationWhere(req.auth.scope) },
-      select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true, bots: { where: { active: true }, select: { id: true, name: true } } },
+      select: { id: true, channel: true, displayPhoneNumber: true, verifiedName: true, active: true, bots: { where: { active: true }, select: { id: true, name: true } } },
       orderBy: { connectedAt: 'asc' },
     });
     const roles = (isSuper(req) ? ALL_ROLES : ROLES_FOR_ADMIN).map((r) => ({ value: r, label: ROLE_LABEL[r] }));

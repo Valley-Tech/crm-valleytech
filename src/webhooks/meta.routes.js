@@ -5,6 +5,8 @@ import { isValidMetaSignature } from '../lib/signature.js';
 import { inboundQueue } from '../queues/index.js';
 import { webhookSecrets } from '../services/webhookSecrets.js';
 import { noteWebhookReceived } from '../services/webhookDiagnostics.js';
+import { instagramJobs } from './instagram.routes.js';
+import { noteInstagramWebhook } from '../instagram/diagnostics.js';
 
 const router = Router();
 
@@ -58,6 +60,18 @@ router.post(
 
     // Responder primero: Meta reintenta (y duplica) si tardamos.
     res.sendStatus(200);
+
+    // v3.5: si el webhook de Instagram apunta a esta misma URL, se procesa igual que en /webhooks/instagram.
+    if (body.object === 'instagram') {
+      try {
+        const igJobs = instagramJobs(body);
+        if (igJobs.length) await inboundQueue.addBulk(igJobs);
+        noteInstagramWebhook({ body }).catch(() => {});
+      } catch (err) {
+        logger.error({ err }, 'No se pudieron encolar los eventos de Instagram');
+      }
+      return;
+    }
 
     try {
       const jobs = [];

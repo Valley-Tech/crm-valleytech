@@ -44,7 +44,7 @@ export default function Numbers() {
   const [connectInitial, setConnectInitial] = useState({});
 
   const load = useCallback(() => {
-    get('/api/integrations').then((d) => setItems(d.items)).catch((e) => toast(e.message, { error: true }));
+    get('/api/integrations?channel=whatsapp').then((d) => setItems(d.items)).catch((e) => toast(e.message, { error: true }));
     get('/api/inbox/channels').then((d) => setOrphans(d.withoutNumber ?? 0)).catch(() => {});
     get('/api/integrations/pending-partners').then((d) => setPending(d.items ?? [])).catch(() => {});
   }, [toast]);

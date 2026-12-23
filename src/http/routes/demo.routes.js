@@ -194,7 +194,7 @@ router.get(
   requireRole('superadmin'),
   asyncHandler(async (req, res) => {
     const line = await demoLine(req.auth.tenantId);
-    const integrations = await prisma.metaIntegration.findMany({ where: { tenantId: req.auth.tenantId }, select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true, bots: { where: { active: true }, select: { id: true, name: true } } }, orderBy: { connectedAt: 'asc' } });
+    const integrations = await prisma.metaIntegration.findMany({ where: { tenantId: req.auth.tenantId, channel: 'whatsapp' }, select: { id: true, displayPhoneNumber: true, verifiedName: true, active: true, bots: { where: { active: true }, select: { id: true, name: true } } }, orderBy: { connectedAt: 'asc' } });
     const demos = await prisma.demoBot.findMany({ where: { tenantId: req.auth.tenantId }, orderBy: { createdAt: 'desc' }, include: { subscription: { select: { businessName: true, customerEmail: true, status: true } } } });
     res.json({
       line,

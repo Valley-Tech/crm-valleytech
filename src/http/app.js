@@ -8,6 +8,7 @@ import pinoHttp from 'pino-http';
 import logger from '../lib/logger.js';
 import metaWebhookRoutes from '../webhooks/meta.routes.js';
 import flowsWebhookRoutes from '../webhooks/flows.routes.js';
+import instagramWebhookRoutes from '../webhooks/instagram.routes.js';
 import healthRoutes from './routes/health.routes.js';
 import apiRoutes from './routes/index.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
@@ -42,6 +43,8 @@ export function createApp() {
   app.use(metaWebhookRoutes);
   // Endpoint de Flows de los chatbots nativos: también con cuerpo crudo (firma de Meta).
   app.use(flowsWebhookRoutes);
+  // Instagram (v3.5): webhook con cuerpo crudo y redireccionamiento del inicio de sesión unificado.
+  app.use(instagramWebhookRoutes);
 
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));
@@ -51,7 +54,7 @@ export function createApp() {
   if (hasWebBuild) {
     app.use(express.static(webDist, { index: false, maxAge: '1h' }));
     // SPA: cualquier ruta que no sea API ni webhook devuelve index.html y React enruta.
-    app.get(/^(?!\/api|\/webhooks|\/health|\/socket\.io).*/, (req, res) =>
+    app.get(/^(?!\/api|\/webhooks|\/health|\/socket\.io|\/integrations\/instagram\/callback).*/, (req, res) =>
       res.sendFile(path.join(webDist, 'index.html'))
     );
   } else {

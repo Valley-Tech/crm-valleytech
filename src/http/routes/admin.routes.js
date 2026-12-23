@@ -48,6 +48,8 @@ function serializeIntegration(integration) {
     metaAppId: integration.metaAppId ?? env.META_APP_ID,
     ownApp: !integration.metaAppSecretEnc,
     lastWebhookAt: integration.lastWebhookAt,
+    username: integration.username ?? null,
+    avatarUrl: integration.avatarUrl ?? null,
     lastInboundAt: integration.lastInboundAt,
   };
 }
@@ -55,8 +57,10 @@ function serializeIntegration(integration) {
 router.get(
   '/integrations',
   asyncHandler(async (req, res) => {
+    // ?channel=whatsapp: solo números (la página de Números); sin filtro, también cuentas de Instagram (Chatbots).
+    const channel = ['whatsapp', 'instagram'].includes(String(req.query.channel)) ? String(req.query.channel) : undefined;
     const items = await prisma.metaIntegration.findMany({
-      where: { tenantId: req.auth.tenantId },
+      where: { tenantId: req.auth.tenantId, ...(channel ? { channel } : {}) },
       orderBy: { connectedAt: 'asc' },
     });
     res.json({ items: items.map(serializeIntegration) });
@@ -488,10 +492,12 @@ router.post(
       })
       .parse(req.body);
     if (input.engine === 'external' && !input.endpointUrl) throw badRequest('Un chatbot externo necesita la URL de su endpoint');
+    if (input.channel === 'instagram' && input.engine === 'native') throw badRequest('El motor nativo del CRM es solo para WhatsApp: un chatbot de Instagram va por el Bot Gateway (externo).');
 
     if (input.metaIntegrationId) {
       const owned = await prisma.metaIntegration.findFirst({ where: { id: input.metaIntegrationId, tenantId: req.auth.tenantId } });
       if (!owned) throw badRequest('Ese número no pertenece a este cliente');
+      if (owned.channel !== input.channel) throw badRequest(input.channel === 'instagram' ? 'Elige una cuenta de Instagram para un chatbot de Instagram.' : 'Elige un número de WhatsApp para un chatbot de WhatsApp.');
     }
 
     const apiKey = generateApiKey('vtk');
@@ -576,6 +582,11 @@ router.patch(
       where: { id: req.params.id, tenantId: req.auth.tenantId },
     });
     if (!bot) throw notFound('Bot no encontrado');
+    if (data.metaIntegrationId) {
+      const target = await prisma.metaIntegration.findUnique({ where: { id: data.metaIntegrationId }, select: { channel: true } });
+      if (target && target.channel !== bot.channel) throw badRequest(bot.channel === 'instagram' ? 'Este chatbot es de Instagram: asígnale una cuenta de Instagram.' : 'Este chatbot es de WhatsApp: asígnale un número de WhatsApp.');
+    }
+    if (data.engine === 'native' && bot.channel === 'instagram') throw badRequest('El motor nativo del CRM es solo para WhatsApp.');
 
     res.json(serializeBot(await prisma.botIntegration.update({ where: { id: bot.id }, data })));
   })

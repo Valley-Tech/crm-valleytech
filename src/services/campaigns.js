@@ -41,7 +41,7 @@ export async function selectContacts({ tenantId, scope, integrationId, contactId
 }
 
 export async function createCampaign({ tenantId, userId, scope, input }) {
-  const integration = await prisma.metaIntegration.findFirst({ where: { id: input.integrationId, tenantId, active: true } });
+  const integration = await prisma.metaIntegration.findFirst({ where: { id: input.integrationId, tenantId, active: true, channel: 'whatsapp' } });
   if (!integration) throw badRequest('El número que envía no existe o está inactivo');
 
   // La plantilla tiene que ser de la WABA del número que envía.
